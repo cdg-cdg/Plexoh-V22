@@ -1,0 +1,62 @@
+name: Cancelar y Limpiar Workflows
+
+on:
+  workflow_dispatch:
+    inputs:
+      accion:
+        description: "¿Qué deseas hacer?"
+        required: true
+        type: choice
+        default: "cancelar-y-limpiar"
+        options:
+          - cancelar-y-limpiar
+          - solo-cancelar
+          - solo-limpiar
+
+permissions:
+  actions: write
+
+jobs:
+  gestionar-workflows:
+    name: Cancelar y limpiar ejecuciones
+    runs-on: ubuntu-latest
+    steps:
+      - name: 1. Cancelar workflows en ejecución o en cola
+        if: inputs.accion == 'cancelar-y-limpiar' || inputs.accion == 'solo-cancelar'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CURRENT_RUN_ID="${{ github.run_id }}"
+          REPO="${{ github.repository }}"
+
+          for status in in_progress queued waiting pending; do
+            echo "Buscando ejecuciones con estado: $status"
+            run_ids=$(gh api --paginate "repos/$REPO/actions/runs?status=$status" --jq ".workflow_runs[] | select(.id != $CURRENT_RUN_ID) | .id")
+
+            for id in $run_ids; do
+              echo "Cancelando run ID: $id"
+              gh api -X POST "repos/$REPO/actions/runs/$id/cancel" || true
+            done
+          done
+
+      - name: Esperar confirmación de cancelación
+        if: inputs.accion == 'cancelar-y-limpiar'
+        run: sleep 5
+
+      - name: 2. Eliminar historial de ejecuciones completadas
+        if: inputs.accion == 'cancelar-y-limpiar' || inputs.accion == 'solo-limpiar'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CURRENT_RUN_ID="${{ github.run_id }}"
+          REPO="${{ github.repository }}"
+
+          echo "Eliminando historial de ejecuciones terminadas..."
+          completed_ids=$(gh api --paginate "repos/$REPO/actions/runs?status=completed" --jq ".workflow_runs[] | select(.id != $CURRENT_RUN_ID) | .id")
+
+          for id in $completed_ids; do
+            echo "Borrando run ID: $id"
+            gh api -X DELETE "repos/$REPO/actions/runs/$id" || true
+          done
+
+          echo "Limpieza completada."

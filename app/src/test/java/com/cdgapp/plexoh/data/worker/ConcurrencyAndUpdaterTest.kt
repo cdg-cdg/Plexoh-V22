@@ -1,0 +1,184 @@
+package com.cdgapp.plexoh.data.worker
+
+import android.app.Application
+import android.content.Context
+import android.os.Build
+import com.cdgapp.plexoh.data.preferences.PlexohPreferences
+import com.cdgapp.plexoh.data.update.AppReleaseUpdate
+import com.cdgapp.plexoh.data.update.AppReleaseVersion
+import com.cdgapp.plexoh.data.update.GitHubAppUpdateManager
+import com.cdgapp.plexoh.testutil.MainDispatcherRule
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okio.Buffer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [34])
+class ConcurrencyAndUpdaterTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private lateinit var context: Context
+    private lateinit var originalAbis: Array<String>
+
+    @Before
+    fun setUp() {
+        context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("plexoh_app_settings", Context.MODE_PRIVATE).edit().clear().commit()
+        originalAbis = Build.SUPPORTED_ABIS
+    }
+
+    @After
+    fun tearDown() {
+        ReflectionHelpers.setStaticField(Build::class.java, "SUPPORTED_ABIS", originalAbis)
+    }
+
+    @Test
+    fun preferencesAndLimiterClampConcurrentDownloadsToRangeOneToThree() = runTest {
+        val prefs = PlexohPreferences(context)
+        prefs.setMaxConcurrentDownloads(99)
+        assertEquals(3, prefs.state.value.maxConcurrentDownloads)
+        prefs.setMaxConcurrentDownloads(0)
+        assertEquals(1, prefs.state.value.maxConcurrentDownloads)
+
+        prefs.setMaxConcurrentDownloads(2)
+        val limiter = DownloadConcurrencyLimiter(prefs)
+        val inFlight = AtomicInteger(0)
+        val maxObserved = AtomicInteger(0)
+
+        val jobs = (1..4).map {
+            async {
+                limiter.withSlot {
+                    val active = inFlight.incrementAndGet()
+                    maxObserved.updateAndGet { prev -> maxOf(prev, active) }
+                    delay(80)
+                    inFlight.decrementAndGet()
+                }
+            }
+        }
+        jobs.forEach { it.await() }
+        assertTrue(maxObserved.get() <= 2)
+    }
+
+    @Test
+    fun appReleaseVersionComparesSemanticVersionsCorrectly() {
+        assertTrue((AppReleaseVersion.compare("1.2.0", "1.0.0") ?: 0) > 0)
+        assertEquals(0, AppReleaseVersion.compare("v1.0.0", "1.0.0"))
+        assertTrue((AppReleaseVersion.compare("0.9.9", "1.0.0") ?: 0) < 0)
+        assertNull(AppReleaseVersion.compare("1.0-beta", "1.0.0"))
+    }
+
+    @Test
+    fun updaterSelectsArm64AssetRejectsUnsupportedAbiAndVerifiesSha256() = runTest {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val apkBytes = createMinimalApkZip()
+            val validSha = sha256Hex(apkBytes)
+            val releaseJson = """
+                {
+                  "tag_name": "v1.4.2",
+                  "body": "Mejoras de estabilidad",
+                  "html_url": "https://github.com/cdg3888/Plexoh-Update/releases/tag/v1.4.2",
+                  "assets": [
+                    {
+                      "name": "Plexoh-1.4.2-arm64-v8a.apk",
+                      "browser_download_url": "${server.url("/Plexoh-1.4.2-arm64-v8a.apk")}",
+                      "size": ${apkBytes.size},
+                      "digest": "sha256:$validSha"
+                    }
+                  ]
+                }
+            """.trimIndent()
+
+            val manager = GitHubAppUpdateManager(
+                context = context,
+                baseHttpClient = OkHttpClient(),
+                latestReleaseUrl = server.url("/releases/latest").toString(),
+                allowedDownloadHosts = setOf(server.hostName),
+                allowInsecureHttpForTest = true,
+                availableBytesProvider = { 200L * 1024L * 1024L },
+                installerLauncher = null
+            )
+
+            // Unsupported ABI rejected cleanly
+            ReflectionHelpers.setStaticField(Build::class.java, "SUPPORTED_ABIS", arrayOf("armeabi-v7a"))
+            server.enqueue(MockResponse().setBody(releaseJson))
+            assertTrue(manager.checkForUpdate().isFailure)
+
+            // arm64-v8a matched
+            ReflectionHelpers.setStaticField(Build::class.java, "SUPPORTED_ABIS", arrayOf("arm64-v8a"))
+            server.enqueue(MockResponse().setBody(releaseJson))
+            val checkResult = manager.checkForUpdate()
+            assertTrue(checkResult.isSuccess)
+            val update = checkResult.getOrNull()
+            assertNotNull(update)
+            assertEquals("1.4.2", update!!.versionName)
+            assertEquals(validSha, update.sha256)
+
+            // Download & SHA-256 verification succeeds
+            var installedFile: File? = null
+            val installManager = GitHubAppUpdateManager(
+                context = context,
+                baseHttpClient = OkHttpClient(),
+                latestReleaseUrl = server.url("/releases/latest").toString(),
+                allowedDownloadHosts = setOf(server.hostName),
+                allowInsecureHttpForTest = true,
+                availableBytesProvider = { 200L * 1024L * 1024L },
+                installerLauncher = { file -> installedFile = file }
+            )
+            server.enqueue(MockResponse().setBody(Buffer().write(apkBytes)))
+            val downloadOk = installManager.downloadAndInstall(update)
+            assertTrue(downloadOk.isSuccess)
+            assertNotNull(installedFile)
+            assertTrue(installedFile!!.exists())
+
+            // Corrupted checksum fails cleanly
+            server.enqueue(MockResponse().setBody(Buffer().write(apkBytes)))
+            val badHashUpdate: AppReleaseUpdate = update.copy(sha256 = "0".repeat(64))
+            assertTrue(installManager.downloadAndInstall(badHashUpdate).isFailure)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    private fun createMinimalApkZip(): ByteArray {
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            zos.putNextEntry(ZipEntry("AndroidManifest.xml"))
+            zos.write(byteArrayOf(0x03, 0x00, 0x08, 0x00))
+            zos.closeEntry()
+        }
+        return baos.toByteArray()
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 0xff) }
+    }
+}

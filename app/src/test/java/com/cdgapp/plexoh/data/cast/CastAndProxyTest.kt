@@ -1,0 +1,174 @@
+package com.cdgapp.plexoh.data.cast
+
+import android.app.Application
+import com.cdgapp.plexoh.data.playback.LocalStreamHeaderProxy
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [34])
+class CastAndProxyTest {
+
+    @Test
+    fun validateCastRequestBlocksDashWithHeadersAndPairedAudioStreams() {
+        val mpdWithHeaders = GoogleDlnaScreencastProvider.validateCastRequest(
+            streamUrl = "https://cdn.example.com/manifest.mpd",
+            mimeType = "application/dash+xml",
+            headers = mapOf("Cookie" to "sid=1"),
+            pairedAudioUrl = null
+        )
+        assertNotNull(mpdWithHeaders)
+
+        val pairedAudio = GoogleDlnaScreencastProvider.validateCastRequest(
+            streamUrl = "https://cdn.example.com/video.mp4",
+            mimeType = "video/mp4",
+            headers = emptyMap(),
+            pairedAudioUrl = "https://cdn.example.com/audio.aac"
+        )
+        assertNotNull(pairedAudio)
+
+        assertNull(
+            GoogleDlnaScreencastProvider.validateCastRequest(
+                streamUrl = "https://cdn.example.com/master.m3u8",
+                mimeType = "application/vnd.apple.mpegurl",
+                headers = mapOf("Referer" to "https://example.com/"),
+                pairedAudioUrl = null
+            )
+        )
+        assertNull(
+            GoogleDlnaScreencastProvider.validateCastRequest(
+                streamUrl = "https://cdn.example.com/public.mpd",
+                mimeType = "application/dash+xml",
+                headers = emptyMap(),
+                pairedAudioUrl = null
+            )
+        )
+    }
+
+    @Test
+    fun localProxyHandlesCorsOptionsMimeFallbackHeaderForwardingAndHlsRewrite() {
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.path) {
+                    "/media/stream" -> {
+                        val hasRef = request.getHeader("Referer") == "https://origin.example/"
+                        if (!hasRef) {
+                            MockResponse().setResponseCode(403)
+                        } else {
+                            MockResponse()
+                                .setResponseCode(200)
+                                .setHeader("Content-Type", "application/octet-stream")
+                                .setBody("VIDEO_BYTES")
+                        }
+                    }
+                    "/hls/master.m3u8" -> MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Content-Type", "application/vnd.apple.mpegurl")
+                        .setBody(
+                            """
+                            #EXTM3U
+                            #EXT-X-KEY:METHOD=AES-128,URI="key.bin"
+                            seg0.ts
+                            """.trimIndent()
+                        )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        server.start()
+
+        val proxy = LocalStreamHeaderProxy(
+            baseHeaders = mapOf("Referer" to "https://origin.example/"),
+            baseClient = OkHttpClient(),
+            defaultMimeType = "video/mp4"
+        )
+        val client = OkHttpClient()
+
+        try {
+            val proxiedStream = proxy.registerUrl(server.url("/media/stream").toString())
+
+            // OPTIONS preflight returns 204 + CORS headers
+            val optionsReq = Request.Builder().url(proxiedStream).method("OPTIONS", null).build()
+            client.newCall(optionsReq).execute().use { resp ->
+                assertEquals(204, resp.code)
+                assertEquals("*", resp.header("Access-Control-Allow-Origin"))
+            }
+
+            // GET forwards Referer, adds DLNA/CORS headers, and replaces generic octet-stream MIME
+            val getReq = Request.Builder().url(proxiedStream).get().build()
+            client.newCall(getReq).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("video/mp4", resp.header("Content-Type"))
+                assertEquals("Streaming", resp.header("transferMode.dlna.org"))
+                assertEquals("*", resp.header("Access-Control-Allow-Origin"))
+                assertEquals("VIDEO_BYTES", resp.body?.string())
+            }
+
+            // HLS playlist rewrites key URI and segment URI through proxy
+            val proxiedHls = proxy.registerUrl(server.url("/hls/master.m3u8").toString())
+            client.newCall(Request.Builder().url(proxiedHls).get().build()).execute().use { resp ->
+                assertEquals(200, resp.code)
+                val body = resp.body?.string().orEmpty()
+                assertTrue(body.contains("/proxy?u="))
+                assertTrue(body.contains("key.bin"))
+                assertTrue(body.contains("seg0.ts"))
+            }
+        } finally {
+            proxy.close()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun dlnaDiscoveryPreservesAvTransportControlUrlAcrossMultipleServices() {
+        val server = MockWebServer()
+        val deviceXml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <root xmlns="urn:schemas-upnp-org:device-1-0">
+              <device>
+                <friendlyName>Living Room TV</friendlyName>
+                <UDN>uuid:tv-12345</UDN>
+                <serviceList>
+                  <service>
+                    <serviceType>urn:schemas-upnp-org:service:ConnectionManager:1</serviceType>
+                    <controlURL>/upnp/control/ConnectionManager1</controlURL>
+                  </service>
+                  <service>
+                    <serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
+                    <controlURL>/upnp/control/AVTransport1</controlURL>
+                  </service>
+                  <service>
+                    <serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType>
+                    <controlURL>/upnp/control/RenderingControl1</controlURL>
+                  </service>
+                </serviceList>
+              </device>
+            </root>
+        """.trimIndent()
+        server.enqueue(MockResponse().setBody(deviceXml))
+        server.start()
+
+        try {
+            val dlnaDevice = DlnaDeviceDiscovery.readDeviceDescription(server.url("/desc.xml").toUrl())
+            assertNotNull(dlnaDevice)
+            assertEquals("Living Room TV", dlnaDevice!!.device.name)
+            assertEquals("uuid:tv-12345", dlnaDevice.device.id)
+            assertEquals("/upnp/control/AVTransport1", dlnaDevice.controlUrl.path)
+        } finally {
+            server.shutdown()
+        }
+    }
+}

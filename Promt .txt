@@ -1,0 +1,80 @@
+¡IMPORTANTE — LEE ESTO ANTES DE ACTUAR!
+Este repositorio es una aplicación NATIVA DE ANDROID STUDIO escrita en Kotlin y Jetpack Compose (`com.cdgapp.plexoh`), con estructura estándar de Gradle (`app/`, `gradle/`, `settings.gradle.kts`, `build.gradle.kts`).
+
+### PROHIBICIONES ABSOLUTAS (NO NEGOCIABLES):
+1. **PROHIBIDO convertir este proyecto a React, Express, Node.js, HTML, CSS, JavaScript o TypeScript.**
+2. **PROHIBIDO crear `package.json`, `vite.config`, carpetas `client/`, `server/`, `src/` web, ni borrar archivos `.kt` o `.kts` llamándolos "legacy files".**
+3. **PROHIBIDO refactorizar la arquitectura, eliminar funciones existentes (`yt-dlp`, extracción de enlaces, Sniffer, Hubs) o cambiar el diseño general.**
+4. **PROHIBIDO compilar o ejecutar comandos de terminal/Gradle** (`./gradlew`, `npm`, `build`, `lintDebug`, `test`). Solo lee y edita archivos `.kt` y `.xml` existentes dentro de `app/src/main/`.
+
+---
+
+### Cómo debes trabajar (Obligatorio por Fases):
+1. Primero inspecciona la estructura real en `app/src/main/java/com/cdgapp/plexoh/` y muéstrame tu plan de cambios **únicamente para la FASE 1**.
+2. Espera mi confirmación antes de aplicar cambios o avanzar a la siguiente fase.
+3. Realiza ediciones mínimas y quirúrgicas sobre los archivos Kotlin/XML existentes.
+
+---
+
+### FASE 1: Correcciones de Android Lint y Estabilidad de Motores
+
+1. **`StateFlowValueCalledInComposition` (Android Lint):**
+   - Reemplaza lecturas de `stateFlow.value` dentro de funciones `@Composable` por `collectAsState()` / `collectAsStateWithLifecycle()` en:
+     - `app/src/main/java/com/cdgapp/plexoh/ui/screens/shorts/ShortsScreen.kt` (líneas ~131, ~3705, ~3811)
+     - `app/src/main/java/com/cdgapp/plexoh/ui/navigation/PlexohNavigation.kt` (líneas ~178, ~186)
+     - `app/src/main/java/com/cdgapp/plexoh/ui/components/MusicMiniPlayerBar.kt` (línea ~165)
+     - `app/src/main/java/com/cdgapp/plexoh/ui/screens/home/HomeScreen.kt` (líneas ~109, ~117, ~839)
+     - `app/src/main/java/com/cdgapp/plexoh/ui/components/FullMusicPlayerSheet.kt` (línea ~778)
+2. **`RequiresFeature` (`DOCUMENT_START_SCRIPT`):**
+   - En `app/src/main/java/com/cdgapp/plexoh/ui/screens/browser/PlexohWebView.kt` (líneas ~478 y ~822), envuelve las llamadas a `scriptHandler?.remove()` con:
+     `if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) { ... }`
+3. **Sincronizar actualización de `yt-dlp`:**
+   - Evita llamadas concurrentes duplicadas al iniciar mediante un `Mutex` o `AtomicBoolean` en el gestor de actualización de `yt-dlp`.
+4. **Duración de recortes `.flac` en `MediaTrimmer`:**
+   - Verifica por qué FFmpeg con `-c copy` en `.flac` reporta la duración completa del archivo original en lugar de la duración recortada (`fin - inicio`), asegurando que el archivo resultante y el log reflejen la duración real del recorte.
+5. **Orden de clientes en `NewPipeMediaEngine`:**
+   - Reordena los clientes de extracción en `NewPipeMediaEngine.kt` (~1090, ~1191) para evitar que `visionOs` falle primero con `SignInConfirmNotBotException`, dejándolo como fallback secundario sin alterar el resto de la cadena.
+
+---
+
+### FASE 2: Descargas en Segundo Plano y Auditoría/Refuerzo del Sniffer
+
+6. **Garantizar descargas activas en segundo plano:**
+   - **Problema:** A veces, al minimizar la app o bloquear la pantalla, la descarga se detiene o queda pausada y solo arranca al volver a entrar y pulsar "Reintentar".
+   - **Solución:** Revisa el `Service` / `WorkManager` / `ForegroundService` encargado de las descargas en Kotlin. Asegúrate de que:
+     - Ejecute `startForeground` válido con notificación persistente activa mientras haya descargas en curso.
+     - Gestione correctamente `WakeLock` y `WifiLock` durante transferencias activas.
+     - No sea cancelado ni suspendido por el lifecycle de la `Activity` o `ViewModel` al ir a segundo plano.
+7. **Inspección y refuerzo aditivo del Stream Sniffer (sin tocar la lógica que ya funciona):**
+   - **Primero examina** `RealStreamSnifferEngine` y `PlexohWebView.kt` sin modificar la detección actual.
+   - **Refuerza de forma aditiva** (agregando detectores paralelos sin romper los actuales) soporte para formatos y patrones adicionales:
+     - Variantes HLS: `.m3u8`, `llhls.m3u8`, `master.m3u8`, `playlist.m3u8`, `chunklist`, `index.m3u8` y detección por cabecera `Content-Type` (`application/vnd.apple.mpegurl`, `application/x-mpegurl`) incluso sin extensión `.m3u8` en la URL.
+     - Variantes DASH y streaming adaptativo: `.mpd`, `manifest`, `application/dash+xml`, segmentos `.m4s` / `init.mp4` asociados a manifiestos.
+     - Streams directos / contenedores modernos: `.webm`, `.ts`, `.mp4`, `.mkv`, `.aac`, `.m4a`, `.flac`, `.ogg` detectados por cabecera `Content-Type` (`video/*`, `audio/*`) además de extensión URL.
+     - Interceptación a nivel JavaScript inyectado en `WebView` (`fetch`, `XMLHttpRequest`, `MediaSource` / `SourceBuffer` y `HTMLMediaElement.src` / `currentSrc`) para capturar streams cargados dinámicamente por reproductores web (HLS.js, Shaka, Dash.js) junto con sus cabeceras (`Referer`, `User-Agent`, `Cookie`).
+
+---
+
+### FASE 3: Selector de Temas en Menú Principal y Ampliación de Paletas
+
+8. **Botón rápido de Temas en el Menú Principal:**
+   - Integra un acceso directo limpio en el menú principal de Compose (drawer/barra lateral o cabecera principal) para cambiar de tema rápidamente sin navegar profundamente en Ajustes.
+9. **Ampliar temas dentro de cada categoría existente:**
+   - Inspecciona el sistema actual de temas en Kotlin/Compose y sus categorías.
+   - **Conserva intactos todos los temas actuales** y agrega **nuevos temas cuidadosamente diseñados** dentro de **cada categoría ya existente** (manteniendo contraste legible y coherencia con los acentos de la app).
+
+---
+
+### FASE 4: Modo Horizontal Independiente + Adaptación para Tablets y Android TV
+
+10. **Pantalla completa horizontal sin depender de la rotación automática del sistema:**
+    - **Problema:** Si el usuario tiene bloqueada la rotación de pantalla en Android, no puede ver videos en formato horizontal.
+    - **Solución:** Al pulsar el botón de pantalla completa / girar en el reproductor de video, fuerza explícitamente `ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE` (o `LANDSCAPE`) a nivel de `Activity` mediante `requestedOrientation`, independientemente de si la rotación automática del dispositivo está desactivada, y restaura `SCREEN_ORIENTATION_UNSPECIFIED` o `PORTRAIT` al salir de pantalla completa.
+11. **Adaptación responsiva en Horizontal para Tablets y Android TV / Smart TV:**
+    - Adapta los layouts horizontales en Jetpack Compose (según ancho disponible / `WindowSizeClass`) para que en **Tablets y Android TV** la interfaz aproveche el espacio ancho (paneles laterales o distribución multipanel en Hubs, reproductor y navegador en lugar de estirarse como un teléfono).
+    - Asegura **navegación por D-Pad / control remoto (Android TV)**: estados de foco visibles (`focusable`, borde/resaltado al moverse con cruceta), soporte de teclas direccionales/Enter/Back en controles del reproductor y menús, y compatibilidad en `AndroidManifest.xml` (`android.software.leanback` con `required="false"` para no excluir móviles ni tablets).
+
+---
+
+### Acción inmediata requerida:
+Confirma que reconoces este proyecto como **Android Studio (Kotlin / Jetpack Compose)**, lista los archivos de la **FASE 1** que encontraste y muéstrame tu plan detallado para la **FASE 1** sin tocar ningún archivo todavía.
