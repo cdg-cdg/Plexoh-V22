@@ -1,4 +1,4 @@
-name: Para compilar y pruebas 2.0.
+name: Para compilar y pruebas 3.0
 
 on:
   pull_request:
