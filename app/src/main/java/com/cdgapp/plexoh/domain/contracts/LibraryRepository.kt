@@ -69,4 +69,5 @@ interface LibraryRepository {
         extractAudioOnly: Boolean,
         replaceOriginal: Boolean
     ): Result<LibraryItem>
+    suspend fun renameLibraryItem(itemId: String, newTitle: String): Result<LibraryItem>
 }

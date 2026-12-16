@@ -281,6 +281,25 @@ class PlexohPreferences @Inject constructor(
             .apply()
     }
 
+    fun getDomainDirectDownload(domain: String): Boolean? {
+        val clean = domain.trim().lowercase()
+        if (clean.isBlank()) return null
+        if (!prefs.contains("$KEY_DOMAIN_PREFIX$clean")) return null
+        return prefs.getBoolean("$KEY_DOMAIN_PREFIX$clean", false)
+    }
+
+    fun setDomainDirectDownload(domain: String, direct: Boolean) {
+        val clean = domain.trim().lowercase()
+        if (clean.isBlank()) return
+        prefs.edit().putBoolean("$KEY_DOMAIN_PREFIX$clean", direct).apply()
+    }
+
+    fun clearRememberedDomains() {
+        val editor = prefs.edit()
+        prefs.all.keys.filter { it.startsWith(KEY_DOMAIN_PREFIX) }.forEach { editor.remove(it) }
+        editor.apply()
+    }
+
     fun exportSettingsJson(): JSONObject {
         val current = state.value
         return JSONObject().apply {
@@ -476,5 +495,6 @@ class PlexohPreferences @Inject constructor(
         private const val KEY_AUDIO_TRIM_ENGINE = "audio_trim_engine"
         private const val KEY_VIDEO_TRIM_ENGINE = "video_trim_engine"
         private const val KEY_TRIM_AUTO_FALLBACK = "trim_auto_fallback"
+        private const val KEY_DOMAIN_PREFIX = "domain_direct_download_"
     }
 }

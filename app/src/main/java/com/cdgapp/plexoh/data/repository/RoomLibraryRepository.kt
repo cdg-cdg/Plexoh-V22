@@ -469,6 +469,53 @@ class RoomLibraryRepository @Inject constructor(
         deletedCount
     }
 
+    override suspend fun renameLibraryItem(itemId: String, newTitle: String): Result<LibraryItem> = withContext(Dispatchers.IO) {
+        runCatching {
+            val entity = downloadDao.getById(itemId) ?: error("Elemento no encontrado en la biblioteca")
+            val cleanTitle = newTitle.trim().replace(Regex("""[\\/:*?"<>|]"""), "_")
+            require(cleanTitle.isNotBlank()) { "El nuevo título no puede estar vacío" }
+
+            val oldPath = entity.localFilePath?.trim().orEmpty()
+            var newPath = oldPath
+
+            if (oldPath.isNotBlank()) {
+                val uri = Uri.parse(oldPath)
+                if (uri.scheme.equals("file", ignoreCase = true) || oldPath.startsWith("/")) {
+                    val oldFile = File(oldPath)
+                    if (oldFile.exists()) {
+                        val ext = oldFile.extension.takeIf { it.isNotBlank() } ?: "mp4"
+                        val parent = oldFile.parentFile ?: File("/sdcard/Download")
+                        val newFile = File(parent, "$cleanTitle.$ext")
+                        if (oldFile.renameTo(newFile)) {
+                            newPath = newFile.absolutePath
+                        }
+                    }
+                } else if (uri.scheme.equals("content", ignoreCase = true)) {
+                    val ext = oldPath.substringAfterLast('.', "mp4")
+                    val displayName = "$cleanTitle.$ext"
+                    if (uri.authority == MediaStore.AUTHORITY) {
+                        val values = android.content.ContentValues().apply {
+                            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                            put(MediaStore.MediaColumns.TITLE, cleanTitle)
+                        }
+                        context.contentResolver.update(uri, values, null, null)
+                    } else {
+                        runCatching {
+                            DocumentsContract.renameDocument(context.contentResolver, uri, displayName)
+                        }
+                    }
+                }
+            }
+
+            val updatedEntity = entity.copy(
+                title = cleanTitle,
+                localFilePath = newPath
+            )
+            downloadDao.upsert(updatedEntity)
+            updatedEntity.toLibraryItem()
+        }
+    }
+
     private fun deleteOwnedLibraryFile(path: String) {
         val uri = Uri.parse(path)
         if (uri.scheme.equals("content", ignoreCase = true)) {

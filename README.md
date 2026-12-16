@@ -233,10 +233,13 @@ com.cdgapp.plexoh/
 
 ---
 
-## Registro de cambios recientes (Fase 2 - Multi-APK Mobile & TV y Mejoras)
+## Registro de cambios recientes (Actualización CI/CD, Sniffer y Biblioteca)
 
-- **Estructura Multi-APK (`app/build.gradle.kts`, `app/src/main/`, `app/src/tv/`):** Configuración de *Product Flavors* independientes (`mobile` y `tv` con sufijo `.tv`), separación de manifiestos y recursos para Android TV (Leanback launcher y banner), y ABI splits completos (`armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`) con generación universal habilitada.
-- **Ampliación de Temas (`SettingsAndLibraryModels.kt`, `Theme.kt`):** Se incorporaron 6 nuevos temas avanzados de personalización (`Cyber Neon Deep`, `OLED Pure Obsidian`, `Solarized Twilight`, `Retro Synthwave 84`, `Cyberpunk Amber Glow` y `Nordic Frost Blue`) con soporte dinámico en la paleta de colores.
-- **Audio, Memoria y Reproducción:** Arbitraje de enfoque de audio y gestión de picos de volumen en `PlaybackCoordinationBus`, persistencia de posición de reproducción y soporte de cola de reproducción continua.
-- **CI/CD (`.github/workflows/`):** Workflows actualizados para compilar simultáneamente ambas variantes (`mobile` y `tv`) en sus modos Debug y Release.
+- **CI/CD (`.github/workflows/Apk Debug Release & Test.yml`):** Se añadió el parámetro de entrada `flavor` (`todos`, `mobile`, `tv`) en `workflow_dispatch` y se adaptaron las tareas de tests unitarios, Robolectric, Lint y compilación Debug/Release para evitar ambigüedades con los product flavors.
+- **Corrección UI Media Sniffer (`SnifferScreen.kt`):** Se ajustaron los límites y el truncamiento de texto (`maxLines`, `softWrap`, `TextOverflow.Ellipsis`) en los botones de resolución y descarga para evitar deformaciones con resoluciones anchas.
+- **Memoria de Dominio y Descarga (`PlexohPreferences.kt`):** Implementada la persistencia de preferencias de descarga directa por dominio web con opción de recordar elecciones o consultar antes de descargar.
+- **Selección Múltiple y Renombrado (`LibraryScreen.kt`, `LibraryViewModel.kt`, `RoomLibraryRepository.kt`):**
+  - Activación de Modo Selección Múltiple mediante pulsación larga (LongClick) en Biblioteca con barra contextual, contadores y acciones en lote (pausar, reanudar, eliminar, seleccionar todo).
+  - Funcionalidad completa para renombrar archivos descargados preservando su extensión original y actualizando el almacenamiento físico/MediaStore y la base de datos Room.
+
 

@@ -226,6 +226,20 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
+    fun renameLibraryItem(itemId: String, newTitle: String) {
+        viewModelScope.launch {
+            libraryRepository.renameLibraryItem(itemId, newTitle)
+                .onSuccess {
+                    _libraryFeedback.value = "Elemento renombrado a «${it.title}»."
+                    _selectedItemIds.value = emptySet()
+                    _isSelectionMode.value = false
+                }
+                .onFailure {
+                    _libraryFeedback.value = it.message ?: "No se pudo renombrar el archivo."
+                }
+        }
+    }
+
     fun saveSelectedToPlaylist(playlistName: String) {
         val cleanName = playlistName.trim()
         val selected = completedItems.value.filter {
