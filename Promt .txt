@@ -1,77 +1,45 @@
-Actúa como un arquitecto y desarrollador senior especialista en Android nativo (Kotlin, Jetpack Compose, Gradle KTS, Media3/ExoPlayer, Cast/DLNA y CI/CD con GitHub Actions). Necesito trabajar sobre el proyecto Plexoh de forma ordenada y segura, respetando al 100% la arquitectura, pantallas y lógica de negocio actuales.
+Actúa como un Desarrollador Senior de Android e Ingeniero DevOps especializado en Kotlin nativo (Jetpack Compose / XML), Arquitectura Limpia y GitHub Actions con Gradle (Kotlin DSL).
+Tengo una aplicación nativa de descarga multimedia y navegador en Android Studio (Plexoh, escrita 100% en Kotlin). Necesito actualizar el flujo de CI/CD en GitHub Actions para soportar los nuevos product flavors y realizar 1 corrección de UI más 3 funcionalidades nuevas en la app, documentando todo en el README.md.
 
-REGLAS GLOBALES ESTRICTAS (OBLIGATORIAS):
-1. LECTURA INICIAL OBLIGATORIA: Antes de analizar o editar nada, lee el archivo `README.md` del proyecto para comprender el estado actual, estructura, arquitectura y convenciones documentadas.
-2. SIN COMPILAR NADA: NO ejecutes ningún comando de compilación, Gradle, ni Lint en la terminal bajo ninguna circunstancia.
-3. PROHIBIDO ELIMINAR FUNCIONES: No borres pantallas, botones, efectos, reproductores ni lógicas actuales. Todas las mejoras y reorganizaciones deben conservar el 100% de las funciones existentes.
-4. SIN CAMBIOS DE DEPENDENCIAS: No agregues ni actualices versiones en `libs.versions.toml` ni dependencias en `build.gradle.kts`.
-5. ACTUALIZACIÓN DEL README POR FASE: Cada vez que se complete una fase, actualiza el `README.md` de forma limpia y estructurada documentando los nuevos cambios, variantes, arquitectura o funciones agregadas.
+REGLAS ESTRICTAS DE EJECUCIÓN (OBLIGATORIAS):
 
-=================================================================
-FASE 1: ESTRUCTURA MULTI-APK (MOBILE + TV), LINT Y CI/CD
-(Presenta un plan breve tras leer el README, aplica los cambios y actualiza el README.md)
-=================================================================
+1. Analiza primero antes de editar: En tu primera respuesta, inspecciona la estructura actual del proyecto (app/build.gradle.kts, .github/workflows/, README.md, pantallas de Sniffer, Biblioteca, Ajustes, sistema de descargas y base de datos). Preséntame un breve resumen técnico de lo que encontraste y los archivos exactos que vas a tocar antes de aplicar los cambios (o si ya tienes permiso directo en tu entorno, aplica cambios quirúrgicos siguiendo estrictamente estas reglas).
+2. NO ejecutar compilaciones: Bajo ninguna circunstancia ejecutes comandos de compilación, tests ni Gradle (./gradlew, build, assemble, etc.).
+3. NO refactorizar ni eliminar funciones: Mantén intacta la arquitectura, nombres de clases existentes y todas las funciones actuales del proyecto y de los workflows. Haz únicamente cambios aditivos y quirúrgicos.
+4. 100% Android Nativo: Trabaja exclusivamente con código nativo de Android (Kotlin, Jetpack Compose o XML según lo que use cada pantalla). No agregues dependencias innecesarias ni frameworks externos.
 
-1. Configurar Product Flavors (`mobile` y `tv`) y ABI Splits en `app/build.gradle.kts`:
-   - Agrega `flavorDimensions += "platform"`.
-   - Crea dos `productFlavors`:
-     * `mobile`: `dimension = "platform"`, usa el `applicationId` base (`com.cdgapp.plexoh`).
-     * `tv`: `dimension = "platform"`, usa `applicationIdSuffix = ".tv"` y `versionNameSuffix = "-tv"` para que pueda instalarse como una app independiente junto a la versión móvil sin conflictos.
-   - Configura el bloque `splits { abi { ... } }` para generar APKs separados por arquitectura (`isEnable = true`, `reset()`, `include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")`, `isUniversalApk = true`). Asegúrate de resolver cualquier conflicto con `ndk { abiFilters }` en `defaultConfig` si existiera.
+PARTE A: Actualización de GitHub Actions (.github/workflows/Apk Debug Release & Test.yml)
 
-2. Separar manifiestos y recursos para Móvil y Android TV:
-   - En `app/src/main/AndroidManifest.xml`:
-     * Elimina configuraciones exclusivas de Android TV (`android.intent.category.LEANBACK_LAUNCHER`, `android.software.leanback` y el requerimiento estricto de `android.hardware.wifi`) para que la variante `mobile` quede limpia y pase Lint sin errores.
-   - Crea `app/src/tv/AndroidManifest.xml`:
-     * Declara `<uses-feature android:name="android.software.leanback" android:required="false" />`, `<uses-feature android:name="android.hardware.touchscreen" android:required="false" />` y `<uses-feature android:name="android.hardware.wifi" android:required="false" />`.
-     * Agrega `android:banner="@drawable/tv_banner"` en `<application>` y crea un vector drawable simple `app/src/tv/res/drawable/tv_banner.xml` (320dp x 180dp) acorde al estilo de Plexoh.
-     * Agrega el `<intent-filter>` con `<category android:name="android.intent.category.LEANBACK_LAUNCHER" />` fusionado hacia la `MainActivity` principal (`tools:node="merge"`).
+Revisa app/build.gradle.kts y .github/workflows/Apk Debug Release & Test.yml para adaptar el workflow a los product flavors (mobile, tv y la variante principal/base si existe) y a la rama main, evitando el error de ambigüedad de Gradle (Task 'testDebugUnitTest' is ambiguous...):
+1. Conservar toda la lógica existente: Mantener disparadores (pull_request en main y workflow_dispatch), selector tarea (apk-debug, apk-release, pruebas-unitarias, pruebas-robolectric, lint-y-analisis-estatico, todo-completo), publish_release, GRADLE_OPTS, caché de Robolectric, resúmenes Python en $GITHUB_STEP_SUMMARY, verificación de firma con apksigner, limpieza de app/cdg.jks y publicación en GitHub Releases.
+2. Soporte de Flavors y Matriz:
+	• Añadir un input en workflow_dispatch llamado flavor (tipo choice) con opciones todos, mobile, tv (y el flavor principal si existe en build.gradle.kts), con valor por defecto todos.
+	• Configurar strategy: matrix (con fail-fast: false) o ejecución por variante para que Gradle ejecute las tareas específicas de cada flavor sin ambigüedad:
+		• Pruebas unitarias y Robolectric: testMobileDebugUnitTest, testTvDebugUnitTest (ajustando rutas de reportes XML/HTML).
+		• Lint: lintMobileDebug, lintTvDebug (ajustando rutas de lint-results-*Debug.xml y .html).
+		• Compilación Debug: :app:assembleMobileDebug, :app:assembleTvDebug (generando artefactos separados por flavor, ej. Plexoh-Mobile-${APP_VERSION}-debug.apk y Plexoh-Tv-${APP_VERSION}-debug.apk).
+		• Compilación Release firmada: assembleMobileRelease, assembleTvRelease usando los secretos del .jks, verificando cada APK con apksigner y subiéndolos todos al GitHub Release cuando publish_release == true.
 
-3. Corregir los errores de Lint pendientes:
-   - `app/src/main/java/com/cdgapp/plexoh/ui/screens/browser/PlexohWebView.kt` (alrededor de línea 665): Revisa `addJavascriptInterface` y agrega `@android.webkit.JavascriptInterface` en los métodos expuestos o `@SuppressLint("JavascriptInterface")` si es un falso positivo sobre el genérico `T`.
-   - `app/src/main/java/com/cdgapp/plexoh/ui/screens/browser/BrowserScreen.kt` (alrededor de línea 1792): Reemplaza el `BoxWithConstraints` sin uso de constraints por un `Box` estándar manteniendo sus modificadores y contenido.
+PARTE B: Corrección de UI y Nuevas Funcionalidades en la App
 
-4. Actualizar workflows en `.github/workflows/`:
-   - Actualiza las acciones deprecadas de Node 20 (`actions/checkout@v4`, `actions/cache@v4`, `actions/upload-artifact@v4`, `gradle/actions/setup-gradle@v4`) a versiones compatibles con Node 24 (`@v5` / `@v6` según corresponda).
-   - Ajusta las tareas de compilación y rutas de `upload-artifact` para compilar las nuevas variantes (`assembleMobileDebug`, `assembleMobileRelease`, `assembleTvDebug`, `assembleTvRelease`) y recoger todos los APKs generados por arquitectura (`app/build/outputs/apk/**/*.apk`).
+1. Corrección de bug visual en el botón "Descargar" (Pantalla Media Sniffer):
+	• Problema: Cuando el badge/selector de resolución izquierdo es ancho (ej. "477x268" en lugar de "720p"), el botón amarillo "Descargar" se comprime horizontalmente y parte el texto en varias líneas ("Des / car / gar").
+	• Solución: Evitar saltos de línea en el botón (maxLines = 1, softWrap = false o singleLine = true), asegurar que mantenga su ancho necesario sin deformarse y hacer que el texto/badge adyacente se adapte con elipsis (TextOverflow.Ellipsis).
+2. Renombrar archivo antes de descargar + Memoria por dominio:
+	• Solución: Al pulsar "Descargar", extraer el dominio base de la URL (ej. dailymotion.com) y consultarlo en preferencias persistentes (DataStore o SharedPreferences según use el proyecto).
+	• Si el dominio está configurado para preguntar (o es la primera vez), mostrar un diálogo/BottomSheet nativo con un campo de texto prellenado con el título detectado (texto listo para editar rápido) y un CheckBox/Switch: "Recordar mi elección para este sitio".
+	• Si el dominio está guardado como "descarga directa", iniciar la descarga sin mostrar el diálogo.
+	• Añadir una opción sencilla en Ajustes (o menú de Biblioteca) para visualizar y limpiar/restablecer los dominios guardados.
+3. Selección múltiple mediante pulsación larga en "Biblioteca":
+	• Solución: En la pestaña Biblioteca (tanto en "Descargando" como en archivos completados), al hacer LongClick sobre un ítem, activar un Modo Selección Múltiple.
+	• Mostrar checkboxes o estado visual seleccionado en los ítems y mostrar una barra contextual superior con el contador de seleccionados y acciones para: Pausar/Reanudar seleccionados, Eliminar seleccionados (con confirmación), Seleccionar todo y Cancelar selección (también manejando el botón Atrás del sistema).
+4. Renombrar archivos ya descargados o guardados en "Biblioteca":
+	• Solución: Permitir renombrar archivos existentes desde el menú de opciones del ítem y desde la barra contextual cuando haya exactamente 1 elemento seleccionado.
+	• Conservar y proteger automáticamente la extensión original del archivo (ej. .mp4, .mp3, .mkv) para evitar corromperlo.
+	• Actualizar de forma sincronizada tanto el archivo físico en almacenamiento (File, DocumentFile o MediaStore según corresponda) como el registro en la base de datos local de la Biblioteca (ruta, nombre y miniatura).
 
-5. Cierre de Fase 1:
-   - Actualiza `README.md` reflejando la nueva estructura de variantes (`mobile` y `tv`), las arquitecturas soportadas (`armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`) y el flujo de CI/CD.
+PARTE C: Actualización de Documentación (README.md)
 
-=================================================================
-FASE 2: AUDITORÍA Y PLAN DE INTEGRACIÓN DE MEJORAS (SOLO ANÁLISIS Y PLAN)
-(NO edites código de estas funciones todavía; entrega el informe + plan de integración y espera mi aprobación)
-=================================================================
-
-Analiza los archivos correspondientes del proyecto y elabora un **Plan de Integración y Mejoras** cubriendo exactamente estos 7 puntos (sin quitar funciones actuales):
-
-1. Bug de incremento o picos repentinos de volumen:
-   - Audita todos los reproductores (`ExoPlayer` / `Media3`, `AudioManager`, `AudioAttributes`, `LoudnessEnhancer`, `DynamicsProcessing`, ecualizadores o efectos) para detectar si los subidones de volumen vienen del código, de ganancia activada por defecto o de dos instancias sonando a la vez (ej. WebView + MiniPlayer).
-
-2. Pantalla completa (Fullscreen) en videos horizontales:
-   - Revisa cómo manejan todos los reproductores el paso a horizontal (`SCREEN_ORIENTATION_LANDSCAPE` / `SENSOR_LANDSCAPE`), `WindowInsetsController` (ocultar barras) y el `ResizeMode`, corrigiendo fallos de orientación o pérdida de estado al rotar.
-
-3. Memoria de reproducción (Guardar y reanudar posición):
-   - Revisa cómo se guarda actualmente el progreso y diseña la integración para que todos los reproductores recuerden la posición exacta (`currentPosition` / `duration`) por URL, ID o archivo local, reanudando automáticamente (y reiniciando a 0 si superó el 95%).
-
-4. Reproducción continua ("Siguiente video / HLS / Stream"):
-   - Audita la cola de reproducción y botones de siguiente/anterior en **Videos Descargados**, listas de **Ver Después** y **streams/HLS capturados**, diseñando cómo habilitar la reproducción automática continua al terminar un item y el salto manual al siguiente/anterior stream o descarga.
-
-5. Ampliación de Temas y Personalización profunda:
-   - Revisa el sistema actual de temas de Plexoh y propón nuevos esquemas de color/temas atractivos manteniendo los existentes.
-   - Propón nuevos ajustes de personalización avanzada (ej. comportamientos por defecto de reproducción, gestos en pantalla completa, densidad visual, preferencias de inicio/pestaña inicial, auto-avance, etc.).
-
-6. Reorganización y compactación de Ajustes y Librerías:
-   - Analiza las pantallas de **Ajustes** y **Librerías/Descargas**, identificando opciones dispersas o redundantes para agruparlas en secciones plegables, tarjetas compactas y pestañas limpias sin perder ninguna opción ni herramienta actual.
-
-7. Auditoría de la función "Transmitir a TV" (Cast / DLNA):
-   - Inspecciona todos los archivos relacionados con Cast, Google Cast (`MediaRouter`, `CastContext`, `CastSession`), DLNA / UPnP (descubrimiento SSDP, envío de URLs AVTransport) y los botones de transmisión en los reproductores y el Sniffer.
-   - Verifica el ciclo completo de conexión y envío:
-     * Detección de dispositivos en la red local (permisos `NEARBY_WIFI_DEVICES`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` y adquisición de `MulticastLock`).
-     * Compatibilidad con el nuevo flavor `mobile` vs `tv` (asegurando que la función siga intacta en `mobile` y no genere conflictos).
-     * Envío correcto de la URL del video/stream (incluyendo videos locales mediante servidor HTTP local, streams HLS `.m3u8` y enlaces directos con headers/User-Agent).
-     * Sincronización de controles remotos (play, pause, seek, volumen, detener transmisión) y manejo de errores o desconexiones sin cerrar la app.
-
-FORMATO DE ENTREGA AL FINALIZAR LA FASE 1:
-- Confirma los archivos editados en Fase 1 y el `README.md` actualizado.
-- Presenta el **Plan de Integración de la Fase 2** detallado por archivo y paso a paso (cubriendo los 7 puntos), y espera mi autorización para ejecutarlo (recordando que al terminar la Fase 2 también se actualizará el `README.md`).
+1. Revisa el archivo README.md actual.
+2. Agrega los cambios realizados (soporte multi-flavor en CI/CD y las nuevas funcionalidades de Media Sniffer y Biblioteca).
+3. Si el README.md (u otro archivo de notas/roadmap en la raíz) contiene una sección de Plan de Mejoras, Pendientes o Roadmap, revísala, marca como completados los puntos implementados y deja la información completamente actualizada con el estado real del proyecto.
