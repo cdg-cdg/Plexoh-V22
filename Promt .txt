@@ -1,80 +1,77 @@
-¡IMPORTANTE — LEE ESTO ANTES DE ACTUAR!
-Este repositorio es una aplicación NATIVA DE ANDROID STUDIO escrita en Kotlin y Jetpack Compose (`com.cdgapp.plexoh`), con estructura estándar de Gradle (`app/`, `gradle/`, `settings.gradle.kts`, `build.gradle.kts`).
+Actúa como un arquitecto y desarrollador senior especialista en Android nativo (Kotlin, Jetpack Compose, Gradle KTS, Media3/ExoPlayer, Cast/DLNA y CI/CD con GitHub Actions). Necesito trabajar sobre el proyecto Plexoh de forma ordenada y segura, respetando al 100% la arquitectura, pantallas y lógica de negocio actuales.
 
-### PROHIBICIONES ABSOLUTAS (NO NEGOCIABLES):
-1. **PROHIBIDO convertir este proyecto a React, Express, Node.js, HTML, CSS, JavaScript o TypeScript.**
-2. **PROHIBIDO crear `package.json`, `vite.config`, carpetas `client/`, `server/`, `src/` web, ni borrar archivos `.kt` o `.kts` llamándolos "legacy files".**
-3. **PROHIBIDO refactorizar la arquitectura, eliminar funciones existentes (`yt-dlp`, extracción de enlaces, Sniffer, Hubs) o cambiar el diseño general.**
-4. **PROHIBIDO compilar o ejecutar comandos de terminal/Gradle** (`./gradlew`, `npm`, `build`, `lintDebug`, `test`). Solo lee y edita archivos `.kt` y `.xml` existentes dentro de `app/src/main/`.
+REGLAS GLOBALES ESTRICTAS (OBLIGATORIAS):
+1. LECTURA INICIAL OBLIGATORIA: Antes de analizar o editar nada, lee el archivo `README.md` del proyecto para comprender el estado actual, estructura, arquitectura y convenciones documentadas.
+2. SIN COMPILAR NADA: NO ejecutes ningún comando de compilación, Gradle, ni Lint en la terminal bajo ninguna circunstancia.
+3. PROHIBIDO ELIMINAR FUNCIONES: No borres pantallas, botones, efectos, reproductores ni lógicas actuales. Todas las mejoras y reorganizaciones deben conservar el 100% de las funciones existentes.
+4. SIN CAMBIOS DE DEPENDENCIAS: No agregues ni actualices versiones en `libs.versions.toml` ni dependencias en `build.gradle.kts`.
+5. ACTUALIZACIÓN DEL README POR FASE: Cada vez que se complete una fase, actualiza el `README.md` de forma limpia y estructurada documentando los nuevos cambios, variantes, arquitectura o funciones agregadas.
 
----
+=================================================================
+FASE 1: ESTRUCTURA MULTI-APK (MOBILE + TV), LINT Y CI/CD
+(Presenta un plan breve tras leer el README, aplica los cambios y actualiza el README.md)
+=================================================================
 
-### Cómo debes trabajar (Obligatorio por Fases):
-1. Primero inspecciona la estructura real en `app/src/main/java/com/cdgapp/plexoh/` y muéstrame tu plan de cambios **únicamente para la FASE 1**.
-2. Espera mi confirmación antes de aplicar cambios o avanzar a la siguiente fase.
-3. Realiza ediciones mínimas y quirúrgicas sobre los archivos Kotlin/XML existentes.
+1. Configurar Product Flavors (`mobile` y `tv`) y ABI Splits en `app/build.gradle.kts`:
+   - Agrega `flavorDimensions += "platform"`.
+   - Crea dos `productFlavors`:
+     * `mobile`: `dimension = "platform"`, usa el `applicationId` base (`com.cdgapp.plexoh`).
+     * `tv`: `dimension = "platform"`, usa `applicationIdSuffix = ".tv"` y `versionNameSuffix = "-tv"` para que pueda instalarse como una app independiente junto a la versión móvil sin conflictos.
+   - Configura el bloque `splits { abi { ... } }` para generar APKs separados por arquitectura (`isEnable = true`, `reset()`, `include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")`, `isUniversalApk = true`). Asegúrate de resolver cualquier conflicto con `ndk { abiFilters }` en `defaultConfig` si existiera.
 
----
+2. Separar manifiestos y recursos para Móvil y Android TV:
+   - En `app/src/main/AndroidManifest.xml`:
+     * Elimina configuraciones exclusivas de Android TV (`android.intent.category.LEANBACK_LAUNCHER`, `android.software.leanback` y el requerimiento estricto de `android.hardware.wifi`) para que la variante `mobile` quede limpia y pase Lint sin errores.
+   - Crea `app/src/tv/AndroidManifest.xml`:
+     * Declara `<uses-feature android:name="android.software.leanback" android:required="false" />`, `<uses-feature android:name="android.hardware.touchscreen" android:required="false" />` y `<uses-feature android:name="android.hardware.wifi" android:required="false" />`.
+     * Agrega `android:banner="@drawable/tv_banner"` en `<application>` y crea un vector drawable simple `app/src/tv/res/drawable/tv_banner.xml` (320dp x 180dp) acorde al estilo de Plexoh.
+     * Agrega el `<intent-filter>` con `<category android:name="android.intent.category.LEANBACK_LAUNCHER" />` fusionado hacia la `MainActivity` principal (`tools:node="merge"`).
 
-### FASE 1: Correcciones de Android Lint y Estabilidad de Motores
+3. Corregir los errores de Lint pendientes:
+   - `app/src/main/java/com/cdgapp/plexoh/ui/screens/browser/PlexohWebView.kt` (alrededor de línea 665): Revisa `addJavascriptInterface` y agrega `@android.webkit.JavascriptInterface` en los métodos expuestos o `@SuppressLint("JavascriptInterface")` si es un falso positivo sobre el genérico `T`.
+   - `app/src/main/java/com/cdgapp/plexoh/ui/screens/browser/BrowserScreen.kt` (alrededor de línea 1792): Reemplaza el `BoxWithConstraints` sin uso de constraints por un `Box` estándar manteniendo sus modificadores y contenido.
 
-1. **`StateFlowValueCalledInComposition` (Android Lint):**
-   - Reemplaza lecturas de `stateFlow.value` dentro de funciones `@Composable` por `collectAsState()` / `collectAsStateWithLifecycle()` en:
-     - `app/src/main/java/com/cdgapp/plexoh/ui/screens/shorts/ShortsScreen.kt` (líneas ~131, ~3705, ~3811)
-     - `app/src/main/java/com/cdgapp/plexoh/ui/navigation/PlexohNavigation.kt` (líneas ~178, ~186)
-     - `app/src/main/java/com/cdgapp/plexoh/ui/components/MusicMiniPlayerBar.kt` (línea ~165)
-     - `app/src/main/java/com/cdgapp/plexoh/ui/screens/home/HomeScreen.kt` (líneas ~109, ~117, ~839)
-     - `app/src/main/java/com/cdgapp/plexoh/ui/components/FullMusicPlayerSheet.kt` (línea ~778)
-2. **`RequiresFeature` (`DOCUMENT_START_SCRIPT`):**
-   - En `app/src/main/java/com/cdgapp/plexoh/ui/screens/browser/PlexohWebView.kt` (líneas ~478 y ~822), envuelve las llamadas a `scriptHandler?.remove()` con:
-     `if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) { ... }`
-3. **Sincronizar actualización de `yt-dlp`:**
-   - Evita llamadas concurrentes duplicadas al iniciar mediante un `Mutex` o `AtomicBoolean` en el gestor de actualización de `yt-dlp`.
-4. **Duración de recortes `.flac` en `MediaTrimmer`:**
-   - Verifica por qué FFmpeg con `-c copy` en `.flac` reporta la duración completa del archivo original en lugar de la duración recortada (`fin - inicio`), asegurando que el archivo resultante y el log reflejen la duración real del recorte.
-5. **Orden de clientes en `NewPipeMediaEngine`:**
-   - Reordena los clientes de extracción en `NewPipeMediaEngine.kt` (~1090, ~1191) para evitar que `visionOs` falle primero con `SignInConfirmNotBotException`, dejándolo como fallback secundario sin alterar el resto de la cadena.
+4. Actualizar workflows en `.github/workflows/`:
+   - Actualiza las acciones deprecadas de Node 20 (`actions/checkout@v4`, `actions/cache@v4`, `actions/upload-artifact@v4`, `gradle/actions/setup-gradle@v4`) a versiones compatibles con Node 24 (`@v5` / `@v6` según corresponda).
+   - Ajusta las tareas de compilación y rutas de `upload-artifact` para compilar las nuevas variantes (`assembleMobileDebug`, `assembleMobileRelease`, `assembleTvDebug`, `assembleTvRelease`) y recoger todos los APKs generados por arquitectura (`app/build/outputs/apk/**/*.apk`).
 
----
+5. Cierre de Fase 1:
+   - Actualiza `README.md` reflejando la nueva estructura de variantes (`mobile` y `tv`), las arquitecturas soportadas (`armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`) y el flujo de CI/CD.
 
-### FASE 2: Descargas en Segundo Plano y Auditoría/Refuerzo del Sniffer
+=================================================================
+FASE 2: AUDITORÍA Y PLAN DE INTEGRACIÓN DE MEJORAS (SOLO ANÁLISIS Y PLAN)
+(NO edites código de estas funciones todavía; entrega el informe + plan de integración y espera mi aprobación)
+=================================================================
 
-6. **Garantizar descargas activas en segundo plano:**
-   - **Problema:** A veces, al minimizar la app o bloquear la pantalla, la descarga se detiene o queda pausada y solo arranca al volver a entrar y pulsar "Reintentar".
-   - **Solución:** Revisa el `Service` / `WorkManager` / `ForegroundService` encargado de las descargas en Kotlin. Asegúrate de que:
-     - Ejecute `startForeground` válido con notificación persistente activa mientras haya descargas en curso.
-     - Gestione correctamente `WakeLock` y `WifiLock` durante transferencias activas.
-     - No sea cancelado ni suspendido por el lifecycle de la `Activity` o `ViewModel` al ir a segundo plano.
-7. **Inspección y refuerzo aditivo del Stream Sniffer (sin tocar la lógica que ya funciona):**
-   - **Primero examina** `RealStreamSnifferEngine` y `PlexohWebView.kt` sin modificar la detección actual.
-   - **Refuerza de forma aditiva** (agregando detectores paralelos sin romper los actuales) soporte para formatos y patrones adicionales:
-     - Variantes HLS: `.m3u8`, `llhls.m3u8`, `master.m3u8`, `playlist.m3u8`, `chunklist`, `index.m3u8` y detección por cabecera `Content-Type` (`application/vnd.apple.mpegurl`, `application/x-mpegurl`) incluso sin extensión `.m3u8` en la URL.
-     - Variantes DASH y streaming adaptativo: `.mpd`, `manifest`, `application/dash+xml`, segmentos `.m4s` / `init.mp4` asociados a manifiestos.
-     - Streams directos / contenedores modernos: `.webm`, `.ts`, `.mp4`, `.mkv`, `.aac`, `.m4a`, `.flac`, `.ogg` detectados por cabecera `Content-Type` (`video/*`, `audio/*`) además de extensión URL.
-     - Interceptación a nivel JavaScript inyectado en `WebView` (`fetch`, `XMLHttpRequest`, `MediaSource` / `SourceBuffer` y `HTMLMediaElement.src` / `currentSrc`) para capturar streams cargados dinámicamente por reproductores web (HLS.js, Shaka, Dash.js) junto con sus cabeceras (`Referer`, `User-Agent`, `Cookie`).
+Analiza los archivos correspondientes del proyecto y elabora un **Plan de Integración y Mejoras** cubriendo exactamente estos 7 puntos (sin quitar funciones actuales):
 
----
+1. Bug de incremento o picos repentinos de volumen:
+   - Audita todos los reproductores (`ExoPlayer` / `Media3`, `AudioManager`, `AudioAttributes`, `LoudnessEnhancer`, `DynamicsProcessing`, ecualizadores o efectos) para detectar si los subidones de volumen vienen del código, de ganancia activada por defecto o de dos instancias sonando a la vez (ej. WebView + MiniPlayer).
 
-### FASE 3: Selector de Temas en Menú Principal y Ampliación de Paletas
+2. Pantalla completa (Fullscreen) en videos horizontales:
+   - Revisa cómo manejan todos los reproductores el paso a horizontal (`SCREEN_ORIENTATION_LANDSCAPE` / `SENSOR_LANDSCAPE`), `WindowInsetsController` (ocultar barras) y el `ResizeMode`, corrigiendo fallos de orientación o pérdida de estado al rotar.
 
-8. **Botón rápido de Temas en el Menú Principal:**
-   - Integra un acceso directo limpio en el menú principal de Compose (drawer/barra lateral o cabecera principal) para cambiar de tema rápidamente sin navegar profundamente en Ajustes.
-9. **Ampliar temas dentro de cada categoría existente:**
-   - Inspecciona el sistema actual de temas en Kotlin/Compose y sus categorías.
-   - **Conserva intactos todos los temas actuales** y agrega **nuevos temas cuidadosamente diseñados** dentro de **cada categoría ya existente** (manteniendo contraste legible y coherencia con los acentos de la app).
+3. Memoria de reproducción (Guardar y reanudar posición):
+   - Revisa cómo se guarda actualmente el progreso y diseña la integración para que todos los reproductores recuerden la posición exacta (`currentPosition` / `duration`) por URL, ID o archivo local, reanudando automáticamente (y reiniciando a 0 si superó el 95%).
 
----
+4. Reproducción continua ("Siguiente video / HLS / Stream"):
+   - Audita la cola de reproducción y botones de siguiente/anterior en **Videos Descargados**, listas de **Ver Después** y **streams/HLS capturados**, diseñando cómo habilitar la reproducción automática continua al terminar un item y el salto manual al siguiente/anterior stream o descarga.
 
-### FASE 4: Modo Horizontal Independiente + Adaptación para Tablets y Android TV
+5. Ampliación de Temas y Personalización profunda:
+   - Revisa el sistema actual de temas de Plexoh y propón nuevos esquemas de color/temas atractivos manteniendo los existentes.
+   - Propón nuevos ajustes de personalización avanzada (ej. comportamientos por defecto de reproducción, gestos en pantalla completa, densidad visual, preferencias de inicio/pestaña inicial, auto-avance, etc.).
 
-10. **Pantalla completa horizontal sin depender de la rotación automática del sistema:**
-    - **Problema:** Si el usuario tiene bloqueada la rotación de pantalla en Android, no puede ver videos en formato horizontal.
-    - **Solución:** Al pulsar el botón de pantalla completa / girar en el reproductor de video, fuerza explícitamente `ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE` (o `LANDSCAPE`) a nivel de `Activity` mediante `requestedOrientation`, independientemente de si la rotación automática del dispositivo está desactivada, y restaura `SCREEN_ORIENTATION_UNSPECIFIED` o `PORTRAIT` al salir de pantalla completa.
-11. **Adaptación responsiva en Horizontal para Tablets y Android TV / Smart TV:**
-    - Adapta los layouts horizontales en Jetpack Compose (según ancho disponible / `WindowSizeClass`) para que en **Tablets y Android TV** la interfaz aproveche el espacio ancho (paneles laterales o distribución multipanel en Hubs, reproductor y navegador en lugar de estirarse como un teléfono).
-    - Asegura **navegación por D-Pad / control remoto (Android TV)**: estados de foco visibles (`focusable`, borde/resaltado al moverse con cruceta), soporte de teclas direccionales/Enter/Back en controles del reproductor y menús, y compatibilidad en `AndroidManifest.xml` (`android.software.leanback` con `required="false"` para no excluir móviles ni tablets).
+6. Reorganización y compactación de Ajustes y Librerías:
+   - Analiza las pantallas de **Ajustes** y **Librerías/Descargas**, identificando opciones dispersas o redundantes para agruparlas en secciones plegables, tarjetas compactas y pestañas limpias sin perder ninguna opción ni herramienta actual.
 
----
+7. Auditoría de la función "Transmitir a TV" (Cast / DLNA):
+   - Inspecciona todos los archivos relacionados con Cast, Google Cast (`MediaRouter`, `CastContext`, `CastSession`), DLNA / UPnP (descubrimiento SSDP, envío de URLs AVTransport) y los botones de transmisión en los reproductores y el Sniffer.
+   - Verifica el ciclo completo de conexión y envío:
+     * Detección de dispositivos en la red local (permisos `NEARBY_WIFI_DEVICES`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` y adquisición de `MulticastLock`).
+     * Compatibilidad con el nuevo flavor `mobile` vs `tv` (asegurando que la función siga intacta en `mobile` y no genere conflictos).
+     * Envío correcto de la URL del video/stream (incluyendo videos locales mediante servidor HTTP local, streams HLS `.m3u8` y enlaces directos con headers/User-Agent).
+     * Sincronización de controles remotos (play, pause, seek, volumen, detener transmisión) y manejo de errores o desconexiones sin cerrar la app.
 
-### Acción inmediata requerida:
-Confirma que reconoces este proyecto como **Android Studio (Kotlin / Jetpack Compose)**, lista los archivos de la **FASE 1** que encontraste y muéstrame tu plan detallado para la **FASE 1** sin tocar ningún archivo todavía.
+FORMATO DE ENTREGA AL FINALIZAR LA FASE 1:
+- Confirma los archivos editados en Fase 1 y el `README.md` actualizado.
+- Presenta el **Plan de Integración de la Fase 2** detallado por archivo y paso a paso (cubriendo los 7 puntos), y espera mi autorización para ejecutarlo (recordando que al terminar la Fase 2 también se actualizará el `README.md`).
