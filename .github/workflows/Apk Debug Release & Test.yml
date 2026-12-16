@@ -1,4 +1,4 @@
-name: Para compilar y pruebas 3.0
+name: Apk Debug Release & Test
 
 on:
   pull_request:
