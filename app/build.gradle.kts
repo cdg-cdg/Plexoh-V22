@@ -59,12 +59,9 @@ android {
         }
     }
 
-    signingConfigs {
-        create("debugConfig") {
-            storeFile = file("${rootDir}/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+        signingConfigs {
+        getByName("debug") {
+            // Usa ~/.android/debug.keystore (creado automáticamente si falta)
         }
         create("release") {
             storeFile = file("cdg.jks")
@@ -76,8 +73,11 @@ android {
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("debugConfig")
+            signingConfig = signingConfigs.getByName("debug")
         }
+        // Mantén tu bloque release actual aquí abajo sin cambios
+    }
+
         release {
             isMinifyEnabled = true
             isShrinkResources = true
