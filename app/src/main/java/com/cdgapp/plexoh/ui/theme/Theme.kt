@@ -493,6 +493,14 @@ private fun paletteForAccent(accent: ThemeAccentOption): PlexohColorPalette {
             cyberViolet = Color(0xFF7C2D12),
             cyberVioletContainer = Color(0x1F7C2D12)
         )
+        else -> darkTintedPalette(
+            bg = Color(0xFF0D131A),
+            card = Color(0xFF16202A),
+            elevated = Color(0xFF1D2A37),
+            border = Color(0xFF253545),
+            accent = accentColor,
+            onAccent = onAccent
+        )
     }
 }
 

@@ -1784,7 +1784,7 @@ private fun BrowserStartLanding(
     onSelectEngine: (DefaultSearchEngine) -> Unit,
     onQuickNavigate: (String) -> Unit
 ) {
-    BoxWithConstraints(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .padding(20.dp),

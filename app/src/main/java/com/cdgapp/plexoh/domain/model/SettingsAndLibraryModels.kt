@@ -126,7 +126,15 @@ enum class ThemeAccentOption(
     HIGH_CONTRAST_OLED_WHITE("Alto Contraste OLED Puro", 0xFFFFFFFF, ThemeCategory.HIGH_CONTRAST),
     HIGH_CONTRAST_LIGHT("Alto Contraste Claro (Día)", 0xFF0057D9, ThemeCategory.HIGH_CONTRAST),
     HIGH_CONTRAST_LIGHT_EMERALD("Alto Contraste Claro Esmeralda", 0xFF006B3C, ThemeCategory.HIGH_CONTRAST),
-    HIGH_CONTRAST_LIGHT_AMBER("Alto Contraste Claro Ámbar", 0xFFB45309, ThemeCategory.HIGH_CONTRAST)
+    HIGH_CONTRAST_LIGHT_AMBER("Alto Contraste Claro Ámbar", 0xFFB45309, ThemeCategory.HIGH_CONTRAST),
+
+    // Nuevos temas avanzados de personalización (Fase 2)
+    CYBER_NEON_DEEP("Cyber Neon Deep", 0xFFFF007F, ThemeCategory.FUTURISTIC_NEON),
+    OLED_PURE_OBSIDIAN("OLED Pure Obsidian", 0xFF00E5FF, ThemeCategory.HIGH_CONTRAST),
+    SOLARIZED_TWILIGHT("Solarized Twilight", 0xFFB58900, ThemeCategory.CLASSIC_DARK),
+    RETRO_SYNTHWAVE_84("Retro Synthwave 84", 0xFFFF71CE, ThemeCategory.FUTURISTIC_NEON),
+    CYBERPUNK_AMBER("Cyberpunk Amber Glow", 0xFFFFB703, ThemeCategory.VIBRANT_DARK),
+    NORDIC_FROST("Nordic Frost Blue", 0xFF88C0D0, ThemeCategory.CLASSIC_DARK)
 }
 
 enum class BulkBatchMediaType(val label: String) {

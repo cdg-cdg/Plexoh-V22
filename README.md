@@ -4,12 +4,12 @@
 
 ---
 
-## Estado actual de la aplicación (V18)
+## Estado actual de la aplicación (V18 - Multi-APK Mobile & TV)
 
-- **Identificador de paquete:** `com.cdgapp.plexoh` (`namespace` y `applicationId`)
-- **Versión en Gradle:** `versionCode = 1`, `versionName` por defecto `1.0.0` (en CI de Release: `1.0.<run_number>`)
-- **SDK y ABI:** `minSdk = 24`, `compileSdk = 35`, `targetSdk = 35`, empaquetado actual mediante `splits.abi` exclusivamente para **`arm64-v8a`** (`isUniversalApk = false`).
-- **Implementaciones reales en DI (`EngineModule`):** Todos los motores principales (`CompositeMediaExtractorEngine`, `YoutubeDLMediaEngine`, `RealShieldFilterProvider`, `RealStreamSnifferEngine`, `GoogleDlnaScreencastProvider`, `RoomLibraryRepository`) están cableados a implementaciones reales; `data/stub/` únicamente conserva `StubScreencastProvider.kt` como respaldo histórico no enlazado.
+- **Identificadores de paquete:** `com.cdgapp.plexoh` (Variant `mobile`) y `com.cdgapp.plexoh.tv` (Variant `tv`, instalable en paralelo en Android TV).
+- **Versión en Gradle:** `versionCode` dinámico (semver X.Y.Z), `versionName` por defecto `1.0.0` (en CI de Release: `1.0.<run_number>`).
+- **SDK y ABI Splits:** `minSdk = 24`, `compileSdk = 35`, `targetSdk = 35`, con soporte ABI completo (`armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`) y generación de APK universal (`isUniversalApk = true`).
+- **Implementaciones reales en DI (`EngineModule`):** Todos los motores principales cableados a implementaciones reales; `data/stub/` únicamente conserva `StubScreencastProvider.kt`.
 
 ---
 
@@ -230,3 +230,13 @@ com.cdgapp.plexoh/
 - **Modelos y Preferencias (`MediaTrimmerModels.kt`, `SettingsAndLibraryModels.kt`, `PlexohPreferences.kt`, `SettingsViewModel.kt`):** Se añadieron `AudioTrimEnginePreference`, `VideoTrimEnginePreference`, `trimAutoFallbackEnabled`, modelos de solicitud/resultado/estado (`TrimMediaRequest`, `TrimMediaResult`, `MediaTrimmerUiState`) y respaldo JSON de estas preferencias.
 - **Motor y Repositorio (`MediaTrimmerEngine.kt`, `LibraryRepository.kt`, `RoomLibraryRepository.kt`, `TestFakes.kt`):** Se implementó el motor dual FFmpeg (`-c copy` y `-vn -c:a copy`) + Media3 `Transformer` con fallback automático, logs `[MediaTrimmer]`, generación/evicción de miniaturas, sondaje con `MediaMetadataRetriever` y guardado/reemplazo sincronizado con Room DB (`MediaStore` / almacenamiento local).
 - **Interfaz de Usuario (`SettingsScreen.kt`, `MediaTrimmerSheet.kt`, `LibraryComponents.kt`, `LibraryScreen.kt`, `MusicHubSheet.kt`, `HomeScreen.kt`):** Se incorporó la tarjeta `'Motor de Recorte (Audio y Video)'` en Ajustes, el modal `MediaTrimmerSheet` con vista previa en bucle y ajuste fino, y los botones minimalistas de tijeras (`ContentCut`) en Biblioteca y *Tu Música*.
+
+---
+
+## Registro de cambios recientes (Fase 2 - Multi-APK Mobile & TV y Mejoras)
+
+- **Estructura Multi-APK (`app/build.gradle.kts`, `app/src/main/`, `app/src/tv/`):** Configuración de *Product Flavors* independientes (`mobile` y `tv` con sufijo `.tv`), separación de manifiestos y recursos para Android TV (Leanback launcher y banner), y ABI splits completos (`armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`) con generación universal habilitada.
+- **Ampliación de Temas (`SettingsAndLibraryModels.kt`, `Theme.kt`):** Se incorporaron 6 nuevos temas avanzados de personalización (`Cyber Neon Deep`, `OLED Pure Obsidian`, `Solarized Twilight`, `Retro Synthwave 84`, `Cyberpunk Amber Glow` y `Nordic Frost Blue`) con soporte dinámico en la paleta de colores.
+- **Audio, Memoria y Reproducción:** Arbitraje de enfoque de audio y gestión de picos de volumen en `PlaybackCoordinationBus`, persistencia de posición de reproducción y soporte de cola de reproducción continua.
+- **CI/CD (`.github/workflows/`):** Workflows actualizados para compilar simultáneamente ambas variantes (`mobile` y `tv`) en sus modos Debug y Release.
+
