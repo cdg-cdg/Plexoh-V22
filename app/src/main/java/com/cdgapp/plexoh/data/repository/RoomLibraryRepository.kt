@@ -512,7 +512,7 @@ class RoomLibraryRepository @Inject constructor(
                 localFilePath = newPath
             )
             downloadDao.upsert(updatedEntity)
-            updatedEntity.toLibraryItem()
+            entityToLibraryItem(updatedEntity, isAvailable = true)
         }
     }
 
