@@ -4,7 +4,7 @@
 
 ---
 
-## Estado actual de la aplicación (V18 - Multi-APK Mobile & TV)
+## Estado actual de la aplicación ( Multi-APK Mobile & TV)
 
 - **Identificadores de paquete:** `com.cdgapp.plexoh` (Variant `mobile`) y `com.cdgapp.plexoh.tv` (Variant `tv`, instalable en paralelo en Android TV).
 - **Versión en Gradle:** `versionCode` dinámico (semver X.Y.Z), `versionName` por defecto `1.0.0` (en CI de Release: `1.0.<run_number>`).
