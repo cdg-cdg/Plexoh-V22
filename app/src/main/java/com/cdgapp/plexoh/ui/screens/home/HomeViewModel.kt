@@ -124,6 +124,14 @@ class HomeViewModel @Inject constructor(
         .map { it.captureModeEnabled }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    val themeAccent: StateFlow<ThemeAccentOption> = preferences.state
+        .map { it.themeAccent }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), preferences.state.value.themeAccent)
+
+    fun setThemeAccent(accent: ThemeAccentOption) {
+        preferences.setThemeAccent(accent)
+    }
+
     fun setCaptureModeEnabled(enabled: Boolean) {
         preferences.setCaptureModeEnabled(enabled)
     }

@@ -75,6 +75,8 @@ import com.cdgapp.plexoh.ui.components.MediaTrimmerSheet
 import com.cdgapp.plexoh.ui.components.MusicMiniPlayerBar
 import com.cdgapp.plexoh.ui.components.MusicHubSheet
 import com.cdgapp.plexoh.ui.components.QualitySelectorSheet
+import com.cdgapp.plexoh.ui.components.QuickThemePickerSheet
+import com.cdgapp.plexoh.ui.components.plexohTvFocusable
 import com.cdgapp.plexoh.ui.state.LocalActivityCoordinator
 import com.cdgapp.plexoh.ui.theme.PlexohColors
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -122,6 +124,7 @@ fun HomeScreen(
     val activeDownloads by viewModel.activeDownloads.collectAsStateWithLifecycle()
     val completedItems by viewModel.completedItems.collectAsStateWithLifecycle()
     val localMusicItems by viewModel.localMusicItems.collectAsStateWithLifecycle()
+    val themeAccent by viewModel.themeAccent.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val activityCoordinator = LocalActivityCoordinator.current
@@ -142,6 +145,7 @@ fun HomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var trimmingMusicItem by remember { mutableStateOf<LibraryItem?>(null) }
+    var showThemePicker by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -192,112 +196,193 @@ fun HomeScreen(
         containerColor = PlexohColors.Background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Header y Barra de URL
-            HomeHeader(
-                isAdBlockEnabled = isAdBlockEnabled,
-                onOpenShield = onOpenShieldSettings,
-                onOpenSettings = onOpenSettings
-            )
-
-            LinkInputBar(
-                value = uiState.searchInput,
-                isAnalyzing = uiState.isAnalyzing,
-                capturePendingCount = capturePendingCount,
-                onValueChange = viewModel::onSearchInputChange,
-                onPasteClick = {
-                    val pasted = refreshClipboard()
-                    if (!pasted.isNullOrBlank()) {
-                        viewModel.onSearchInputChange(pasted)
-                    }
-                },
-                onAnalyzeClick = {
-                    val trimmed = uiState.searchInput.trim()
-                    if (viewModel.isUrlOrDomain(trimmed)) viewModel.analyzeUrl(trimmed)
-                    else if (trimmed.isNotBlank()) onOpenBrowserSearch(trimmed)
-                },
-                onOpenCaptureQueue = onOpenCaptureQueue
-            )
-
-            AnimatedVisibility(visible = showClipboardCard && !uiState.clipboardUrl.isNullOrBlank()) {
-                ClipboardSmartCard(
-                    detectedUrl = uiState.clipboardUrl.orEmpty(),
-                    metadata = uiState.clipboardMetadata,
-                    duplicateMatch = uiState.clipboardDuplicateMatch,
-                    maxQualityLabel = uiState.clipboardMaxQualityLabel,
-                    isAnalyzingClipboard = uiState.isAnalyzingClipboard,
-                    isAnalyzing = uiState.isAnalyzing,
-                    onBestDownload = viewModel::downloadClipboardBestNow,
-                    onPickQuality = viewModel::openClipboardQualityPicker
-                )
-            }
-
-            // 2. Sección "Hubs Multimedia"
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            val isWideLayout = maxWidth >= 720.dp
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                HubCard(
-                    modifier = Modifier.weight(1f),
-                    title = "YouTube Hub",
-                    subtitle = "Sin anuncios ni sponsors",
-                    icon = Icons.Rounded.PlayCircleFilled,
-                    color = Color(0xFFFF0000),
-                    onClick = onOpenShorts
+                // 1. Header y Barra de URL
+                HomeHeader(
+                    isAdBlockEnabled = isAdBlockEnabled,
+                    onOpenShield = onOpenShieldSettings,
+                    onOpenThemes = { showThemePicker = true },
+                    onOpenSettings = onOpenSettings
                 )
-                HubCard(
-                    modifier = Modifier.weight(1f),
-                    title = "Music Hub",
-                    subtitle = "FLAC / WAV / MP3",
-                    icon = Icons.Rounded.MusicNote,
-                    color = PlexohColors.ElectricCyan,
-                    onClick = { viewModel.openMusicSearch(true) }
+
+                LinkInputBar(
+                    value = uiState.searchInput,
+                    isAnalyzing = uiState.isAnalyzing,
+                    capturePendingCount = capturePendingCount,
+                    onValueChange = viewModel::onSearchInputChange,
+                    onPasteClick = {
+                        val pasted = refreshClipboard()
+                        if (!pasted.isNullOrBlank()) {
+                            viewModel.onSearchInputChange(pasted)
+                        }
+                    },
+                    onAnalyzeClick = {
+                        val trimmed = uiState.searchInput.trim()
+                        if (viewModel.isUrlOrDomain(trimmed)) viewModel.analyzeUrl(trimmed)
+                        else if (trimmed.isNotBlank()) onOpenBrowserSearch(trimmed)
+                    },
+                    onOpenCaptureQueue = onOpenCaptureQueue
                 )
+
+                AnimatedVisibility(visible = showClipboardCard && !uiState.clipboardUrl.isNullOrBlank()) {
+                    ClipboardSmartCard(
+                        detectedUrl = uiState.clipboardUrl.orEmpty(),
+                        metadata = uiState.clipboardMetadata,
+                        duplicateMatch = uiState.clipboardDuplicateMatch,
+                        maxQualityLabel = uiState.clipboardMaxQualityLabel,
+                        isAnalyzingClipboard = uiState.isAnalyzingClipboard,
+                        isAnalyzing = uiState.isAnalyzing,
+                        onBestDownload = viewModel::downloadClipboardBestNow,
+                        onPickQuality = viewModel::openClipboardQualityPicker
+                    )
+                }
+
+                if (isWideLayout) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1.1f),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                HubCard(
+                                    modifier = Modifier.weight(1f),
+                                    title = "YouTube Hub",
+                                    subtitle = "Sin anuncios ni sponsors",
+                                    icon = Icons.Rounded.PlayCircleFilled,
+                                    color = Color(0xFFFF0000),
+                                    onClick = onOpenShorts
+                                )
+                                HubCard(
+                                    modifier = Modifier.weight(1f),
+                                    title = "Music Hub",
+                                    subtitle = "FLAC / WAV / MP3",
+                                    icon = Icons.Rounded.MusicNote,
+                                    color = PlexohColors.ElectricCyan,
+                                    onClick = { viewModel.openMusicSearch(true) }
+                                )
+                            }
+
+                            CarouselSection(
+                                musicPlayback = musicPlayback,
+                                playbackController = viewModel.musicPlaybackController,
+                                youtubePlayback = youtubePlayback,
+                                youtubePlaybackManager = viewModel.youtubeHubPlaybackManager,
+                                activeDownloads = activeDownloads,
+                                completedItems = completedItems,
+                                systemStatus = uiState.systemStatus,
+                                onBackToPlayer = onOpenFullMusicPlayer,
+                                onOpenYouTubeVideo = onOpenShorts,
+                                onEnterPictureInPicture = { activityCoordinator?.requestEnterPip() },
+                                allowPictureInPicture = youtubeHubSettings.pictureInPicture || globalPipEnabled
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(0.9f),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            if (showShortcuts) {
+                                FavoriteSitesSection(
+                                    shortcuts = shortcuts,
+                                    onNavigate = onOpenBrowserSearch,
+                                    onAddClick = { viewModel.openAddShortcutDialog() },
+                                    onManageClick = { viewModel.setFavoritesManagerVisible(true) }
+                                )
+                            }
+
+                            ToolsAccordion(
+                                expanded = uiState.toolsExpanded,
+                                onToggle = { viewModel.setToolsExpanded(!uiState.toolsExpanded) },
+                                isScreencastEnabled = viewModel.isScreencastEnabled,
+                                onOpenBatchDownloads = onOpenBatchDownloads,
+                                onOpenMediaSniffer = onOpenMediaSniffer,
+                                onOpenShieldSettings = onOpenShieldSettings,
+                                onOpenSettings = onOpenSettings,
+                                onScreencastClick = onOpenCastPicker
+                            )
+                        }
+                    }
+                } else {
+                    // 2. Sección "Hubs Multimedia"
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        HubCard(
+                            modifier = Modifier.weight(1f),
+                            title = "YouTube Hub",
+                            subtitle = "Sin anuncios ni sponsors",
+                            icon = Icons.Rounded.PlayCircleFilled,
+                            color = Color(0xFFFF0000),
+                            onClick = onOpenShorts
+                        )
+                        HubCard(
+                            modifier = Modifier.weight(1f),
+                            title = "Music Hub",
+                            subtitle = "FLAC / WAV / MP3",
+                            icon = Icons.Rounded.MusicNote,
+                            color = PlexohColors.ElectricCyan,
+                            onClick = { viewModel.openMusicSearch(true) }
+                        )
+                    }
+
+                    // 3. Carrusel Dinámico 3 en 1
+                    CarouselSection(
+                        musicPlayback = musicPlayback,
+                        playbackController = viewModel.musicPlaybackController,
+                        youtubePlayback = youtubePlayback,
+                        youtubePlaybackManager = viewModel.youtubeHubPlaybackManager,
+                        activeDownloads = activeDownloads,
+                        completedItems = completedItems,
+                        systemStatus = uiState.systemStatus,
+                        onBackToPlayer = onOpenFullMusicPlayer,
+                        onOpenYouTubeVideo = onOpenShorts,
+                        onEnterPictureInPicture = { activityCoordinator?.requestEnterPip() },
+                        allowPictureInPicture = youtubeHubSettings.pictureInPicture || globalPipEnabled
+                    )
+
+                    // 4. Sección "Sitios Favoritos"
+                    if (showShortcuts) {
+                        FavoriteSitesSection(
+                            shortcuts = shortcuts,
+                            onNavigate = onOpenBrowserSearch,
+                            onAddClick = { viewModel.openAddShortcutDialog() },
+                            onManageClick = { viewModel.setFavoritesManagerVisible(true) }
+                        )
+                    }
+
+                    // 5. Pestaña Desplegable "Herramientas de Sistema"
+                    ToolsAccordion(
+                        expanded = uiState.toolsExpanded,
+                        onToggle = { viewModel.setToolsExpanded(!uiState.toolsExpanded) },
+                        isScreencastEnabled = viewModel.isScreencastEnabled,
+                        onOpenBatchDownloads = onOpenBatchDownloads,
+                        onOpenMediaSniffer = onOpenMediaSniffer,
+                        onOpenShieldSettings = onOpenShieldSettings,
+                        onOpenSettings = onOpenSettings,
+                        onScreencastClick = onOpenCastPicker
+                    )
+                }
             }
-
-            // 3. Carrusel Dinámico 3 en 1
-            CarouselSection(
-                musicPlayback = musicPlayback,
-                playbackController = viewModel.musicPlaybackController,
-                youtubePlayback = youtubePlayback,
-                youtubePlaybackManager = viewModel.youtubeHubPlaybackManager,
-                activeDownloads = activeDownloads,
-                completedItems = completedItems,
-                systemStatus = uiState.systemStatus,
-                onBackToPlayer = onOpenFullMusicPlayer,
-                onOpenYouTubeVideo = onOpenShorts,
-                onEnterPictureInPicture = { activityCoordinator?.requestEnterPip() },
-                allowPictureInPicture = youtubeHubSettings.pictureInPicture || globalPipEnabled
-            )
-
-            // 4. Sección "Sitios Favoritos"
-            if (showShortcuts) {
-                FavoriteSitesSection(
-                    shortcuts = shortcuts,
-                    onNavigate = onOpenBrowserSearch,
-                    onAddClick = { viewModel.openAddShortcutDialog() },
-                    onManageClick = { viewModel.setFavoritesManagerVisible(true) }
-                )
-            }
-
-            // 5. Pestaña Desplegable "Herramientas de Sistema"
-            ToolsAccordion(
-                expanded = uiState.toolsExpanded,
-                onToggle = { viewModel.setToolsExpanded(!uiState.toolsExpanded) },
-                isScreencastEnabled = viewModel.isScreencastEnabled,
-                onOpenBatchDownloads = onOpenBatchDownloads,
-                onOpenMediaSniffer = onOpenMediaSniffer,
-                onOpenShieldSettings = onOpenShieldSettings,
-                onOpenSettings = onOpenSettings,
-                onScreencastClick = onOpenCastPicker
-            )
         }
     }
 
@@ -399,12 +484,20 @@ fun HomeScreen(
             )
         }
     }
+    if (showThemePicker) {
+        QuickThemePickerSheet(
+            selectedAccent = themeAccent,
+            onSelectAccent = viewModel::setThemeAccent,
+            onDismiss = { showThemePicker = false }
+        )
+    }
 }
 
 @Composable
 private fun HomeHeader(
     isAdBlockEnabled: Boolean,
     onOpenShield: () -> Unit,
+    onOpenThemes: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     Row(
@@ -419,12 +512,14 @@ private fun HomeHeader(
             fontWeight = FontWeight.Black
         )
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Surface(
                 shape = CircleShape,
                 color = if (isAdBlockEnabled) PlexohColors.ElectricCyanContainer else PlexohColors.SurfaceCard,
                 border = BorderStroke(1.dp, if (isAdBlockEnabled) PlexohColors.ElectricCyan else PlexohColors.BorderSubtle),
-                modifier = Modifier.clickable(onClick = onOpenShield)
+                modifier = Modifier
+                    .plexohTvFocusable(shape = CircleShape)
+                    .clickable(onClick = onOpenShield)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -444,7 +539,18 @@ private fun HomeHeader(
                     )
                 }
             }
-            IconButton(onClick = onOpenSettings) {
+            IconButton(
+                onClick = onOpenThemes,
+                modifier = Modifier
+                    .plexohTvFocusable(shape = CircleShape)
+                    .testTag("home_quick_theme_button")
+            ) {
+                Icon(Icons.Rounded.Palette, "Cambiar tema", tint = PlexohColors.ElectricCyan)
+            }
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.plexohTvFocusable(shape = CircleShape)
+            ) {
                 Icon(Icons.Rounded.Settings, "Ajustes", tint = PlexohColors.ElectricCyan)
             }
         }
@@ -526,7 +632,10 @@ private fun HubCard(
     onClick: () -> Unit
 ) {
     Card(
-        modifier = modifier.height(100.dp).clickable(onClick = onClick),
+        modifier = modifier
+            .height(100.dp)
+            .plexohTvFocusable(shape = RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = PlexohColors.SurfaceCard),
         border = BorderStroke(1.dp, color.copy(alpha = 0.3f))
@@ -942,7 +1051,15 @@ private fun FavoriteSitesSection(
 
             item(key = "fav_add") {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Surface(onClick = onAddClick, shape = CircleShape, color = PlexohColors.SurfaceCard, border = BorderStroke(1.dp, PlexohColors.BorderSubtle), modifier = Modifier.size(56.dp)) {
+                    Surface(
+                        onClick = onAddClick,
+                        shape = CircleShape,
+                        color = PlexohColors.SurfaceCard,
+                        border = BorderStroke(1.dp, PlexohColors.BorderSubtle),
+                        modifier = Modifier
+                            .size(56.dp)
+                            .plexohTvFocusable(shape = CircleShape)
+                    ) {
                         Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, null, tint = PlexohColors.ElectricCyan) }
                     }
                     Text("Agregar", style = MaterialTheme.typography.labelSmall, color = PlexohColors.TextSecondary)
@@ -960,7 +1077,9 @@ private fun CircleSiteButton(label: String, url: String, color: Color, icon: Ima
             shape = CircleShape,
             color = color.copy(alpha = 0.1f),
             border = BorderStroke(1.5.dp, color.copy(alpha = 0.4f)),
-            modifier = Modifier.size(56.dp)
+            modifier = Modifier
+                .size(56.dp)
+                .plexohTvFocusable(shape = CircleShape)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(icon, null, tint = color, modifier = Modifier.size(24.dp))
@@ -991,7 +1110,11 @@ private fun ToolsAccordion(
     ) {
         Column {
             Row(
-                modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .plexohTvFocusable(shape = RoundedCornerShape(16.dp))
+                    .clickable(onClick = onToggle)
+                    .padding(16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1023,7 +1146,13 @@ private fun ToolsAccordion(
 @Composable
 private fun ToolItem(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit, enabled: Boolean = true) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).alpha(if (enabled) 1f else 0.5f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .plexohTvFocusable(shape = RoundedCornerShape(10.dp), enabled = enabled)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 4.dp, horizontal = 4.dp)
+            .alpha(if (enabled) 1f else 0.5f),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {

@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -129,6 +131,7 @@ import com.cdgapp.plexoh.domain.model.ShieldProtectionMode
 import com.cdgapp.plexoh.ui.components.MediaPlayerDialog
 import com.cdgapp.plexoh.ui.components.QualitySelectorSheet
 import com.cdgapp.plexoh.ui.components.SnifferFilterSheet
+import com.cdgapp.plexoh.ui.components.plexohTvFocusable
 import com.cdgapp.plexoh.ui.theme.PlexohColors
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -255,11 +258,12 @@ fun BrowserScreen(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             contentWindowInsets = if (isEffectiveFullscreen) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets
         ) { innerPadding ->
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
+            val isWideBrowser = maxWidth >= 720.dp
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -278,6 +282,7 @@ fun BrowserScreen(
 
                 if (!uiState.isFullscreen) {
                     BrowserTopBar(
+                        isWideLayout = isWideBrowser,
                         urlInput = uiState.urlInput,
                         hasActivePage = hasActivePage,
                         isFavorite = isFavorite,
@@ -828,6 +833,7 @@ private fun FavoritesSheet(
 
 @Composable
 private fun BrowserTopBar(
+    isWideLayout: Boolean = false,
     urlInput: String,
     hasActivePage: Boolean,
     isFavorite: Boolean,
@@ -852,250 +858,324 @@ private fun BrowserTopBar(
     onOpenFavorites: () -> Unit,
     onShieldPillClick: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+    val urlBarContent: @Composable (Modifier) -> Unit = { barModifier ->
+        Surface(
+            modifier = barModifier,
+            shape = RoundedCornerShape(14.dp),
+            color = PlexohColors.SurfaceCard,
+            border = BorderStroke(
+                1.dp,
+                if (isIncognito) PlexohColors.CyberViolet else PlexohColors.BorderSubtle
+            )
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = urlInput,
+                    onValueChange = onUrlInputChange,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("browser_url_input"),
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            text = if (isIncognito) "Incógnito: buscar o URL..." else "Buscar o escribir URL...",
+                            color = PlexohColors.TextSecondary
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (isIncognito) Icons.Rounded.VisibilityOff else Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = if (isIncognito) PlexohColors.CyberViolet else PlexohColors.ElectricCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        if (hasActivePage) {
+                            IconButton(
+                                onClick = onToggleFavorite,
+                                modifier = Modifier.plexohTvFocusable(shape = CircleShape)
+                            ) {
+                                Icon(
+                                    imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                    contentDescription = "Favorito",
+                                    tint = if (isFavorite) PlexohColors.ElectricCyan else PlexohColors.TextSecondary
+                                )
+                            }
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { onNavigate() }),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedTextColor = PlexohColors.TextPrimary,
+                        unfocusedTextColor = PlexohColors.TextPrimary,
+                        cursorColor = PlexohColors.ElectricCyan
+                    )
+                )
+                IconButton(
+                    onClick = onNavigate,
+                    modifier = Modifier
+                        .plexohTvFocusable(shape = CircleShape)
+                        .testTag("browser_go_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = "Ir",
+                        tint = PlexohColors.ElectricCyan
+                    )
+                }
+            }
+        }
+    }
+
+    val navControlsContent: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onBack,
+                enabled = canGoBack,
+                modifier = Modifier
+                    .size(34.dp)
+                    .plexohTvFocusable(shape = CircleShape, enabled = canGoBack)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Atrás",
+                    tint = if (canGoBack) PlexohColors.TextPrimary else PlexohColors.BorderSubtle,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            IconButton(
+                onClick = onForward,
+                enabled = canGoForward,
+                modifier = Modifier
+                    .size(34.dp)
+                    .plexohTvFocusable(shape = CircleShape, enabled = canGoForward)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = "Adelante",
+                    tint = if (canGoForward) PlexohColors.TextPrimary else PlexohColors.BorderSubtle,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            IconButton(
+                onClick = onReload,
+                enabled = hasActivePage,
+                modifier = Modifier
+                    .size(34.dp)
+                    .plexohTvFocusable(shape = CircleShape, enabled = hasActivePage)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "Recargar",
+                    tint = if (hasActivePage) PlexohColors.TextSecondary else PlexohColors.BorderSubtle,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            IconButton(
+                onClick = onHome,
+                modifier = Modifier
+                    .size(34.dp)
+                    .plexohTvFocusable(shape = CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Home,
+                    contentDescription = "Inicio del navegador",
+                    tint = PlexohColors.ElectricCyan,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            if (hasActivePage) {
+                IconButton(
+                    onClick = onClosePage,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .plexohTvFocusable(shape = CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Cerrar página",
+                        tint = PlexohColors.Error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    val actionControlsContent: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Surface(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp),
-                color = PlexohColors.SurfaceCard,
+                onClick = onOpenTabs,
+                modifier = Modifier
+                    .plexohTvFocusable(shape = RoundedCornerShape(10.dp))
+                    .testTag("browser_tabs_btn"),
+                shape = RoundedCornerShape(10.dp),
+                color = if (isIncognito) PlexohColors.CyberVioletContainer else PlexohColors.SurfaceCard,
                 border = BorderStroke(
                     1.dp,
                     if (isIncognito) PlexohColors.CyberViolet else PlexohColors.BorderSubtle
                 )
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedTextField(
-                        value = urlInput,
-                        onValueChange = onUrlInputChange,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("browser_url_input"),
-                        singleLine = true,
-                        placeholder = {
-                            Text(
-                                text = if (isIncognito) "Incógnito: buscar o URL..." else "Buscar o escribir URL...",
-                                color = PlexohColors.TextSecondary
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (isIncognito) Icons.Rounded.VisibilityOff else Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = if (isIncognito) PlexohColors.CyberViolet else PlexohColors.ElectricCyan,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        trailingIcon = {
-                            if (hasActivePage) {
-                                IconButton(onClick = onToggleFavorite) {
-                                    Icon(
-                                        imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                        contentDescription = "Favorito",
-                                        tint = if (isFavorite) PlexohColors.ElectricCyan else PlexohColors.TextSecondary
-                                    )
-                                }
-                            }
-                        },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = { onNavigate() }),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color.Transparent,
-                            unfocusedBorderColor = Color.Transparent,
-                            focusedTextColor = PlexohColors.TextPrimary,
-                            unfocusedTextColor = PlexohColors.TextPrimary,
-                            cursorColor = PlexohColors.ElectricCyan
-                        )
+                    Icon(
+                        imageVector = Icons.Rounded.Tab,
+                        contentDescription = "Pestañas",
+                        tint = if (isIncognito) PlexohColors.CyberViolet else PlexohColors.ElectricCyan,
+                        modifier = Modifier.size(15.dp)
                     )
-                    IconButton(onClick = onNavigate, modifier = Modifier.testTag("browser_go_btn")) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = "Ir",
-                            tint = PlexohColors.ElectricCyan
-                        )
-                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "$tabCount",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = PlexohColors.TextPrimary
+                    )
                 }
             }
 
             Surface(
-                onClick = onShieldPillClick,
-                modifier = Modifier.testTag("browser_shield_pill"),
-                shape = RoundedCornerShape(14.dp),
-                color = if (isShieldActive) PlexohColors.ElectricCyanContainer else PlexohColors.SurfaceCard,
+                onClick = onToggleVideoAds,
+                enabled = hasActivePage,
+                modifier = Modifier
+                    .size(34.dp)
+                    .plexohTvFocusable(shape = RoundedCornerShape(10.dp), enabled = hasActivePage)
+                    .testTag("browser_video_ads_toggle"),
+                shape = RoundedCornerShape(10.dp),
+                color = when {
+                    !hasActivePage -> PlexohColors.SurfaceCard.copy(alpha = 0.5f)
+                    isSiteVideoAdsBlocked -> PlexohColors.ElectricCyanContainer
+                    else -> PlexohColors.SurfaceCard
+                },
                 border = BorderStroke(
-                    width = 1.dp,
-                    color = if (isShieldActive) PlexohColors.ElectricCyan else PlexohColors.BorderSubtle
+                    1.dp,
+                    when {
+                        !hasActivePage -> PlexohColors.BorderSubtle.copy(alpha = 0.5f)
+                        isSiteVideoAdsBlocked -> PlexohColors.ElectricCyan
+                        else -> PlexohColors.BorderSubtle
+                    }
                 )
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = null,
-                        tint = if (isShieldActive) PlexohColors.ElectricCyan else PlexohColors.TextSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "$blockedCount",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isShieldActive) PlexohColors.ElectricCyan else PlexohColors.TextSecondary
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = if (isSiteVideoAdsBlocked) {
+                            "Bloqueo de anuncios en video activo"
+                        } else {
+                            "Bloqueo de anuncios en video desactivado"
+                        },
+                        tint = when {
+                            !hasActivePage -> PlexohColors.BorderSubtle
+                            isSiteVideoAdsBlocked -> PlexohColors.ElectricCyan
+                            else -> PlexohColors.TextSecondary
+                        },
+                        modifier = Modifier.size(18.dp)
                     )
                 }
+            }
+
+            IconButton(
+                onClick = onEnterFullscreen,
+                modifier = Modifier
+                    .size(34.dp)
+                    .plexohTvFocusable(shape = CircleShape)
+                    .testTag("browser_fullscreen_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Fullscreen,
+                    contentDescription = "Pantalla completa",
+                    tint = PlexohColors.ElectricCyan,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onOpenFavorites,
+                modifier = Modifier
+                    .size(34.dp)
+                    .plexohTvFocusable(shape = CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Bookmarks,
+                    contentDescription = "Sitios favoritos",
+                    tint = PlexohColors.ElectricCyan,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
+    }
 
+    val shieldPillContent: @Composable () -> Unit = {
+        Surface(
+            onClick = onShieldPillClick,
+            modifier = Modifier
+                .plexohTvFocusable(shape = RoundedCornerShape(14.dp))
+                .testTag("browser_shield_pill"),
+            shape = RoundedCornerShape(14.dp),
+            color = if (isShieldActive) PlexohColors.ElectricCyanContainer else PlexohColors.SurfaceCard,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (isShieldActive) PlexohColors.ElectricCyan else PlexohColors.BorderSubtle
+            )
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Shield,
+                    contentDescription = null,
+                    tint = if (isShieldActive) PlexohColors.ElectricCyan else PlexohColors.TextSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = "$blockedCount",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isShieldActive) PlexohColors.ElectricCyan else PlexohColors.TextSecondary
+                )
+            }
+        }
+    }
+
+    if (isWideLayout) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack, enabled = canGoBack, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Atrás",
-                        tint = if (canGoBack) PlexohColors.TextPrimary else PlexohColors.BorderSubtle,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                IconButton(onClick = onForward, enabled = canGoForward, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                        contentDescription = "Adelante",
-                        tint = if (canGoForward) PlexohColors.TextPrimary else PlexohColors.BorderSubtle,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                IconButton(onClick = onReload, enabled = hasActivePage, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Recargar",
-                        tint = if (hasActivePage) PlexohColors.TextSecondary else PlexohColors.BorderSubtle,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                IconButton(onClick = onHome, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.Home,
-                        contentDescription = "Inicio del navegador",
-                        tint = PlexohColors.ElectricCyan,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                if (hasActivePage) {
-                    IconButton(onClick = onClosePage, modifier = Modifier.size(34.dp)) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Cerrar página",
-                            tint = PlexohColors.Error,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+            navControlsContent()
+            urlBarContent(Modifier.weight(1f))
+            shieldPillContent()
+            actionControlsContent()
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                urlBarContent(Modifier.weight(1f))
+                shieldPillContent()
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Surface(
-                    onClick = onOpenTabs,
-                    modifier = Modifier.testTag("browser_tabs_btn"),
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isIncognito) PlexohColors.CyberVioletContainer else PlexohColors.SurfaceCard,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isIncognito) PlexohColors.CyberViolet else PlexohColors.BorderSubtle
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tab,
-                            contentDescription = "Pestañas",
-                            tint = if (isIncognito) PlexohColors.CyberViolet else PlexohColors.ElectricCyan,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "$tabCount",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = PlexohColors.TextPrimary
-                        )
-                    }
-                }
-
-                Surface(
-                    onClick = onToggleVideoAds,
-                    enabled = hasActivePage,
-                    modifier = Modifier
-                        .size(34.dp)
-                        .testTag("browser_video_ads_toggle"),
-                    shape = RoundedCornerShape(10.dp),
-                    color = when {
-                        !hasActivePage -> PlexohColors.SurfaceCard.copy(alpha = 0.5f)
-                        isSiteVideoAdsBlocked -> PlexohColors.ElectricCyanContainer
-                        else -> PlexohColors.SurfaceCard
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        when {
-                            !hasActivePage -> PlexohColors.BorderSubtle.copy(alpha = 0.5f)
-                            isSiteVideoAdsBlocked -> PlexohColors.ElectricCyan
-                            else -> PlexohColors.BorderSubtle
-                        }
-                    )
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = if (isSiteVideoAdsBlocked) {
-                                "Bloqueo de anuncios en video activo"
-                            } else {
-                                "Bloqueo de anuncios en video desactivado"
-                            },
-                            tint = when {
-                                !hasActivePage -> PlexohColors.BorderSubtle
-                                isSiteVideoAdsBlocked -> PlexohColors.ElectricCyan
-                                else -> PlexohColors.TextSecondary
-                            },
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                IconButton(
-                    onClick = onEnterFullscreen,
-                    modifier = Modifier
-                        .size(34.dp)
-                        .testTag("browser_fullscreen_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Fullscreen,
-                        contentDescription = "Pantalla completa",
-                        tint = PlexohColors.ElectricCyan,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                IconButton(onClick = onOpenFavorites, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bookmarks,
-                        contentDescription = "Sitios favoritos",
-                        tint = PlexohColors.ElectricCyan,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                navControlsContent()
+                actionControlsContent()
             }
         }
     }
@@ -1704,13 +1784,16 @@ private fun BrowserStartLanding(
     onSelectEngine: (DefaultSearchEngine) -> Unit,
     onQuickNavigate: (String) -> Unit
 ) {
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .padding(20.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
+            modifier = Modifier
+                .widthIn(max = 880.dp)
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1749,12 +1832,16 @@ private fun BrowserStartLanding(
                 textAlign = TextAlign.Center
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 DefaultSearchEngine.entries.forEach { engine ->
                     FilterChip(
                         selected = selectedEngine == engine,
                         onClick = { onSelectEngine(engine) },
                         label = { Text(engine.label) },
+                        modifier = Modifier.plexohTvFocusable(shape = RoundedCornerShape(8.dp)),
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = PlexohColors.ElectricCyanContainer,
                             selectedLabelColor = PlexohColors.ElectricCyan,
@@ -1772,6 +1859,7 @@ private fun BrowserStartLanding(
                 AssistChip(
                     onClick = { onQuickNavigate("https://duckduckgo.com") },
                     label = { Text("DuckDuckGo") },
+                    modifier = Modifier.plexohTvFocusable(shape = RoundedCornerShape(8.dp)),
                     colors = AssistChipDefaults.assistChipColors(
                         containerColor = PlexohColors.SurfaceElevated,
                         labelColor = PlexohColors.ElectricCyan
@@ -1781,16 +1869,18 @@ private fun BrowserStartLanding(
                 AssistChip(
                     onClick = { onQuickNavigate("https://www.wikipedia.org") },
                     label = { Text("Wikipedia") },
+                    modifier = Modifier.plexohTvFocusable(shape = RoundedCornerShape(8.dp)),
                     colors = AssistChipDefaults.assistChipColors(
                         containerColor = PlexohColors.SurfaceElevated,
                         labelColor = PlexohColors.TextPrimary
                     ),
                     border = BorderStroke(1.dp, PlexohColors.BorderSubtle)
                 )
-                favorites.take(6).forEach { fav ->
+                favorites.take(8).forEach { fav ->
                     AssistChip(
                         onClick = { onQuickNavigate(fav.url) },
                         label = { Text(fav.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.plexohTvFocusable(shape = RoundedCornerShape(8.dp)),
                         colors = AssistChipDefaults.assistChipColors(
                             containerColor = PlexohColors.SurfaceElevated,
                             labelColor = PlexohColors.ElectricCyan

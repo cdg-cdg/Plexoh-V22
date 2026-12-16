@@ -27,6 +27,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.util.*
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.*
@@ -68,12 +69,15 @@ class RoomLibraryRepository @Inject constructor(
     }
 
     internal suspend fun recoverInterruptedDownloads() = withContext(Dispatchers.IO) {
-        val activeOrProcessing = downloadDao.getActiveOrCompletedSnapshot().filter {
-            it.status == MediaDownloadWorker.STATUS_DOWNLOADING ||
-                it.status == MediaDownloadWorker.STATUS_PROCESSING
+        val activeOrInterrupted = downloadDao.getActiveOrCompletedSnapshot().filter { item ->
+            item.status == MediaDownloadWorker.STATUS_QUEUED ||
+                item.status == MediaDownloadWorker.STATUS_DOWNLOADING ||
+                item.status == MediaDownloadWorker.STATUS_PROCESSING ||
+                (item.status == MediaDownloadWorker.STATUS_PAUSED &&
+                    item.errorMessage != "Pausado")
         }
-        if (activeOrProcessing.isEmpty()) return@withContext
-        for (item in activeOrProcessing) {
+        if (activeOrInterrupted.isEmpty()) return@withContext
+        for (item in activeOrInterrupted) {
             val isScheduledOrRunning = runCatching {
                 workManager.getWorkInfosForUniqueWork("plexoh_dl_${item.id}").get().any { info ->
                     info.state == WorkInfo.State.RUNNING || info.state == WorkInfo.State.ENQUEUED
@@ -82,9 +86,10 @@ class RoomLibraryRepository @Inject constructor(
             if (!isScheduledOrRunning) {
                 downloadDao.updateStatus(
                     id = item.id,
-                    status = MediaDownloadWorker.STATUS_PAUSED,
-                    errorMessage = "Descarga interrumpida; toca reintentar"
+                    status = MediaDownloadWorker.STATUS_QUEUED,
+                    errorMessage = null
                 )
+                enqueueWork(item.id, isBulk = item.batchId != null)
             }
         }
     }
@@ -1103,6 +1108,8 @@ class RoomLibraryRepository @Inject constructor(
         val request = OneTimeWorkRequestBuilder<MediaDownloadWorker>()
             .setInputData(workDataOf(MediaDownloadWorker.KEY_DOWNLOAD_ID to downloadId))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType).build())
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10L, TimeUnit.SECONDS)
             .addTag("plexoh_dl_$downloadId")
             .addTag(if (isBulk) "plexoh_bulk_lane" else "plexoh_priority_lane")
             .build()

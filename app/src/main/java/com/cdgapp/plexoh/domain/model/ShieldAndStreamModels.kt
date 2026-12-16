@@ -226,11 +226,13 @@ enum class StreamProtocol(val extension: String, val displayBadge: String) {
     MP4("mp4", "MP4"),
     WEBM("webm", "WebM"),
     MKV("mkv", "MKV"),
+    TS("ts", "MPEG-TS"),
     MP3("mp3", "MP3"),
     M4A("m4a", "M4A"),
     AAC("aac", "AAC"),
     FLAC("flac", "FLAC"),
     WAV("wav", "WAV"),
+    OGG("ogg", "OGG"),
     IMAGE("jpg", "Imagen HD")
 }
 

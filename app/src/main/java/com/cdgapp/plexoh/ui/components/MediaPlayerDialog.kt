@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -200,7 +201,7 @@ fun PlexohVideoPlayerOverlay(
     preferredEngine: VideoPlayerEngine = VideoPlayerEngine.AUTO
 ) {
     val context = LocalContext.current
-    val activity = context as? Activity
+    val activity = remember(context) { context.findPlexohActivity() }
     val uiScope = rememberCoroutineScope()
     val isInPipMode by activityCoordinator.isInPipMode.collectAsStateWithLifecycle()
     val fallbackItemIds by activityCoordinator.libVlcFallbackItemIds.collectAsStateWithLifecycle()
@@ -283,7 +284,7 @@ fun PlexohVideoPlayerOverlay(
                 activity.requestedOrientation = if (forceLandscape) {
                     ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 } else {
-                    originalOrientation
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                 }
             } else {
                 controller.show(WindowInsetsCompat.Type.systemBars())
@@ -334,8 +335,8 @@ fun PlexohVideoPlayerOverlay(
         val next = !isFullscreen
         isFullscreen = next
         if (next) {
-            val isLandscapeVideo = liveMetrics.width > liveMetrics.height && liveMetrics.width > 0
-            forceLandscape = isLandscapeVideo
+            val isExplicitPortraitVideo = liveMetrics.width > 0 && liveMetrics.height > liveMetrics.width
+            forceLandscape = !isExplicitPortraitVideo
         } else {
             forceLandscape = false
         }
@@ -446,6 +447,7 @@ fun PlexohVideoPlayerOverlay(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 840.dp)
                 .padding(14.dp)
                 .heightIn(max = 680.dp),
             shape = RoundedCornerShape(20.dp),
@@ -481,7 +483,9 @@ fun PlexohVideoPlayerOverlay(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = ::openTechnicalInfoDialog,
-                            modifier = Modifier.testTag("player_tech_info_button")
+                            modifier = Modifier
+                                .plexohTvFocusable(shape = CircleShape)
+                                .testTag("player_tech_info_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Info,
@@ -496,7 +500,9 @@ fun PlexohVideoPlayerOverlay(
                                     shape = RoundedCornerShape(10.dp),
                                     color = PlexohColors.SurfaceElevated,
                                     border = BorderStroke(1.dp, PlexohColors.BorderSubtle),
-                                    modifier = Modifier.testTag("player_speed_button")
+                                    modifier = Modifier
+                                        .plexohTvFocusable(shape = RoundedCornerShape(10.dp))
+                                        .testTag("player_speed_button")
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -537,7 +543,9 @@ fun PlexohVideoPlayerOverlay(
                         if (!isAudioOnly && !isImageOnly) {
                             IconButton(
                                 onClick = ::toggleFullscreen,
-                                modifier = Modifier.testTag("player_header_fullscreen_button")
+                                modifier = Modifier
+                                    .plexohTvFocusable(shape = CircleShape)
+                                    .testTag("player_header_fullscreen_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Fullscreen,
@@ -548,7 +556,9 @@ fun PlexohVideoPlayerOverlay(
                             request.onCastClick?.let { onCast ->
                                 IconButton(
                                     onClick = { onCast(activeItem) },
-                                    modifier = Modifier.testTag("player_cast_button")
+                                    modifier = Modifier
+                                        .plexohTvFocusable(shape = CircleShape)
+                                        .testTag("player_cast_button")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Cast,
@@ -559,7 +569,9 @@ fun PlexohVideoPlayerOverlay(
                             }
                             IconButton(
                                 onClick = { activityCoordinator.requestEnterPip() },
-                                modifier = Modifier.testTag("player_pip_button")
+                                modifier = Modifier
+                                    .plexohTvFocusable(shape = CircleShape)
+                                    .testTag("player_pip_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.PictureInPictureAlt,
@@ -570,7 +582,9 @@ fun PlexohVideoPlayerOverlay(
                         }
                         IconButton(
                             onClick = request.onDismiss,
-                            modifier = Modifier.testTag("player_close_button")
+                            modifier = Modifier
+                                .plexohTvFocusable(shape = CircleShape)
+                                .testTag("player_close_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,

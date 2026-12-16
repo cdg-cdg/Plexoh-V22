@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -337,6 +339,7 @@ fun MusicHubSheet(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
+                                .plexohTvFocusable(shape = RoundedCornerShape(10.dp))
                                 .testTag(tab.tag)
                         ) {
                             Row(
@@ -365,147 +368,190 @@ fun MusicHubSheet(
                 }
             }
 
-            when (activeTab) {
-                MusicHubTab.EXPLORE -> {
-                    // Search Bar
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("music_hub_search_input"),
-                        singleLine = true,
-                        placeholder = { Text("Busca una canción, álbum o artista...") },
-                        trailingIcon = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (query.isNotEmpty()) {
-                                    IconButton(onClick = onClearQuery) {
-                                        Icon(
-                                            Icons.Rounded.Close,
-                                            contentDescription = "Limpiar búsqueda",
-                                            tint = PlexohColors.TextSecondary
-                                        )
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                val isWideSheet = maxWidth >= 720.dp
+                val primaryTabContent: @Composable () -> Unit = {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        when (activeTab) {
+                            MusicHubTab.EXPLORE -> {
+                                OutlinedTextField(
+                                    value = query,
+                                    onValueChange = onQueryChange,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("music_hub_search_input"),
+                                    singleLine = true,
+                                    placeholder = { Text("Busca una canción, álbum o artista...") },
+                                    trailingIcon = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (query.isNotEmpty()) {
+                                                IconButton(onClick = onClearQuery) {
+                                                    Icon(
+                                                        Icons.Rounded.Close,
+                                                        contentDescription = "Limpiar búsqueda",
+                                                        tint = PlexohColors.TextSecondary
+                                                    )
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = ::submitSearch,
+                                                modifier = Modifier
+                                                    .plexohTvFocusable(shape = CircleShape)
+                                                    .testTag("music_hub_search_submit")
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Search,
+                                                    contentDescription = "Buscar",
+                                                    tint = PlexohColors.ElectricCyan
+                                                )
+                                            }
+                                        }
+                                    },
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = PlexohColors.ElectricCyan,
+                                        unfocusedBorderColor = PlexohColors.BorderSubtle,
+                                        focusedTextColor = PlexohColors.TextPrimary,
+                                        unfocusedTextColor = PlexohColors.TextPrimary,
+                                        cursorColor = PlexohColors.ElectricCyan
+                                    )
+                                )
+
+                                AnimatedVisibility(visible = selectedIds.isNotEmpty()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = PlexohColors.SurfaceCard,
+                                        border = BorderStroke(1.dp, PlexohColors.ElectricCyan.copy(alpha = 0.45f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = "${selectedIds.size} seleccionados",
+                                                color = PlexohColors.ElectricCyan,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            OutlinedButton(
+                                                onClick = onAddSelectedToPlaylist,
+                                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                                modifier = Modifier.testTag("music_hub_bulk_playlist")
+                                            ) {
+                                                Text("A playlist", fontSize = 12.sp)
+                                            }
+                                            Button(
+                                                onClick = { showBulkDownloadSelector = true },
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = PlexohColors.ElectricCyan,
+                                                    contentColor = PlexohColors.OnCyan
+                                                ),
+                                                modifier = Modifier.testTag("music_hub_bulk_download")
+                                            ) {
+                                                Text("Descargar", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            }
+                                        }
                                     }
                                 }
-                                IconButton(
-                                    onClick = ::submitSearch,
-                                    modifier = Modifier.testTag("music_hub_search_submit")
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Search,
-                                        contentDescription = "Buscar",
-                                        tint = PlexohColors.ElectricCyan
+
+                                if (isSearching) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CircularProgressIndicator(color = PlexohColors.ElectricCyan)
+                                    }
+                                } else if (results.isEmpty()) {
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        GenresAndHistoryView(history, onSelectSuggestedQuery)
+                                    }
+                                } else {
+                                    ResultsListView(
+                                        results = results,
+                                        isLoadingMore = isLoadingMore,
+                                        hasMoreResults = hasMoreResults,
+                                        playbackState = playbackState,
+                                        selectionMode = selectionMode || selectedIds.isNotEmpty(),
+                                        selectedIds = selectedIds,
+                                        onToggleSelection = onToggleSelection,
+                                        onPlayTrack = { onPlayTrack(results, it) },
+                                        onPlayPause = onTogglePlayback,
+                                        onQuickDownload = onDownload,
+                                        onOpenFormatDialog = { downloadTarget = it },
+                                        onAddToPlaylist = onAddToPlaylist,
+                                        onLoadMore = onLoadMore
                                     )
                                 }
                             }
-                        },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = PlexohColors.ElectricCyan,
-                            unfocusedBorderColor = PlexohColors.BorderSubtle,
-                            focusedTextColor = PlexohColors.TextPrimary,
-                            unfocusedTextColor = PlexohColors.TextPrimary,
-                            cursorColor = PlexohColors.ElectricCyan
-                        )
-                    )
 
-                    // Selection Bar
-                    AnimatedVisibility(visible = selectedIds.isNotEmpty()) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = PlexohColors.SurfaceCard,
-                            border = BorderStroke(1.dp, PlexohColors.ElectricCyan.copy(alpha = 0.45f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "${selectedIds.size} seleccionados",
-                                    color = PlexohColors.ElectricCyan,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.weight(1f)
+                            MusicHubTab.LOCAL -> {
+                                LocalMusicLibraryTab(
+                                    items = localAudioItems,
+                                    filterQuery = localFilterQuery,
+                                    onFilterQueryChange = { localFilterQuery = it },
+                                    playbackState = playbackState,
+                                    onPlayLocalQueue = onPlayLocalAudio,
+                                    onTogglePlayback = onTogglePlayback,
+                                    onTrimLocalAudio = onTrimLocalAudio
                                 )
-                                OutlinedButton(
-                                    onClick = onAddSelectedToPlaylist,
-                                    contentPadding = PaddingValues(horizontal = 10.dp),
-                                    modifier = Modifier.testTag("music_hub_bulk_playlist")
-                                ) {
-                                    Text("A playlist", fontSize = 12.sp)
-                                }
-                                Button(
-                                    onClick = { showBulkDownloadSelector = true },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = PlexohColors.ElectricCyan,
-                                        contentColor = PlexohColors.OnCyan
-                                    ),
-                                    modifier = Modifier.testTag("music_hub_bulk_download")
-                                ) {
-                                    Text("Descargar", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                }
+                            }
+
+                            MusicHubTab.NOW_PLAYING -> {
+                                NowPlayingQueueTab(
+                                    state = playbackState,
+                                    controller = playbackController,
+                                    onQuickDownload = onDownload,
+                                    onExpandFullPlayer = onExpandFullPlayer,
+                                    onSwitchToExplore = { activeTab = MusicHubTab.EXPLORE }
+                                )
                             }
                         }
                     }
+                }
 
-                    // Explore Main Content
-                    if (isSearching) {
+                if (isWideSheet && activeTab != MusicHubTab.NOW_PLAYING) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            contentAlignment = Alignment.Center
+                                .weight(1.25f)
+                                .fillMaxHeight()
                         ) {
-                            CircularProgressIndicator(color = PlexohColors.ElectricCyan)
+                            primaryTabContent()
                         }
-                    } else if (results.isEmpty()) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            GenresAndHistoryView(history, onSelectSuggestedQuery)
+                        Column(
+                            modifier = Modifier
+                                .weight(0.85f)
+                                .fillMaxHeight()
+                        ) {
+                            NowPlayingQueueTab(
+                                state = playbackState,
+                                controller = playbackController,
+                                onQuickDownload = onDownload,
+                                onExpandFullPlayer = onExpandFullPlayer,
+                                onSwitchToExplore = { activeTab = MusicHubTab.EXPLORE }
+                            )
                         }
-                    } else {
-                        ResultsListView(
-                            results = results,
-                            isLoadingMore = isLoadingMore,
-                            hasMoreResults = hasMoreResults,
-                            playbackState = playbackState,
-                            selectionMode = selectionMode || selectedIds.isNotEmpty(),
-                            selectedIds = selectedIds,
-                            onToggleSelection = onToggleSelection,
-                            onPlayTrack = { onPlayTrack(results, it) },
-                            onPlayPause = onTogglePlayback,
-                            onQuickDownload = onDownload,
-                            onOpenFormatDialog = { downloadTarget = it },
-                            onAddToPlaylist = onAddToPlaylist,
-                            onLoadMore = onLoadMore
-                        )
                     }
-                }
-
-                MusicHubTab.LOCAL -> {
-                    LocalMusicLibraryTab(
-                        items = localAudioItems,
-                        filterQuery = localFilterQuery,
-                        onFilterQueryChange = { localFilterQuery = it },
-                        playbackState = playbackState,
-                        onPlayLocalQueue = onPlayLocalAudio,
-                        onTogglePlayback = onTogglePlayback,
-                        onTrimLocalAudio = onTrimLocalAudio
-                    )
-                }
-
-                MusicHubTab.NOW_PLAYING -> {
-                    NowPlayingQueueTab(
-                        state = playbackState,
-                        controller = playbackController,
-                        onQuickDownload = onDownload,
-                        onExpandFullPlayer = onExpandFullPlayer,
-                        onSwitchToExplore = { activeTab = MusicHubTab.EXPLORE }
-                    )
+                } else {
+                    primaryTabContent()
                 }
             }
 
@@ -631,6 +677,7 @@ private fun ColumnScope.ResultsListView(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .plexohTvFocusable(shape = RoundedCornerShape(14.dp))
                     .combinedClickable(
                         onClick = { if (selectionMode) onToggleSelection(item) else onPlayTrack(index) },
                         onLongClick = { onToggleSelection(item) }
@@ -745,7 +792,9 @@ private fun ColumnScope.ResultsListView(
                                         PlexohColors.BorderSubtle
                                     }
                                 ),
-                                modifier = Modifier.testTag("music_hub_quick_dl_${format.extension}_$index")
+                                modifier = Modifier
+                                    .plexohTvFocusable(shape = RoundedCornerShape(8.dp))
+                                    .testTag("music_hub_quick_dl_${format.extension}_$index")
                             ) {
                                 Text(
                                     text = format.label,

@@ -1,6 +1,7 @@
 package com.cdgapp.plexoh.ui.screens.shorts
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.view.LayoutInflater
@@ -18,6 +19,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -55,6 +57,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -75,6 +82,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -106,6 +116,8 @@ import com.cdgapp.plexoh.domain.model.MediaFormatOption
 import com.cdgapp.plexoh.domain.model.SponsorSegment
 import com.cdgapp.plexoh.domain.model.WatchLaterItem
 import com.cdgapp.plexoh.ui.components.YouTubeHubMiniBar
+import com.cdgapp.plexoh.ui.components.findPlexohActivity
+import com.cdgapp.plexoh.ui.components.plexohTvFocusable
 import com.cdgapp.plexoh.ui.state.LocalActivityCoordinator
 import com.cdgapp.plexoh.ui.theme.PlexohColors
 import kotlinx.coroutines.delay
@@ -1536,99 +1548,117 @@ private fun VideoResultsList(
     val uniqueItems = remember(items) { items.distinctBy { it.sourceUrl } }
     val listState = rememberLazyListState()
     val headerOffset = if (continueWatching.isNotEmpty()) 1 else 0
-    LaunchedEffect(listState, uniqueItems.size, headerOffset) {
-        snapshotFlow { (listState.firstVisibleItemIndex - headerOffset).coerceAtLeast(0) }
-            .distinctUntilChanged()
-            .collect { visibleStart ->
-                onVisibleStartChanged(visibleStart)
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val columns = when {
+            maxWidth >= 900.dp -> 3
+            maxWidth >= 600.dp -> 2
+            else -> 1
+        }
+        val chunkedItems = remember(uniqueItems, columns) {
+            uniqueItems.chunked(columns)
+        }
+
+        LaunchedEffect(listState, uniqueItems.size, headerOffset, columns) {
+            snapshotFlow {
+                ((listState.firstVisibleItemIndex - headerOffset).coerceAtLeast(0)) * columns
             }
-    }
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            top = topContentPadding + 8.dp,
-            start = 16.dp,
-            end = 16.dp,
-            bottom = if (hasMiniPlayer) 96.dp else 24.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        if (continueWatching.isNotEmpty()) {
-            item(key = "continue_watching_section") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Continuar viendo",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = PlexohColors.ElectricCyan,
-                            fontWeight = FontWeight.Bold
-                        )
-                        TextButton(
-                            onClick = onClearHistory,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                .distinctUntilChanged()
+                .collect { visibleStart ->
+                    onVisibleStartChanged(visibleStart)
+                }
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                top = topContentPadding + 8.dp,
+                start = 16.dp,
+                end = 16.dp,
+                bottom = if (hasMiniPlayer) 96.dp else 24.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (continueWatching.isNotEmpty()) {
+                item(key = "continue_watching_section") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Limpiar",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = PlexohColors.TextSecondary
+                                text = "Continuar viendo",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = PlexohColors.ElectricCyan,
+                                fontWeight = FontWeight.Bold
                             )
-                        }
-                    }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(continueWatching, key = { "hist_${it.sourceUrl}" }) { entry ->
-                            val durationMs = (entry.durationSeconds * 1000L).coerceAtLeast(1L)
-                            val progress = if (entry.durationSeconds > 0L) {
-                                (entry.positionMillis.toFloat() / durationMs).coerceIn(0f, 1f)
-                            } else {
-                                0f
-                            }
-                            Card(
-                                modifier = Modifier.width(172.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)),
-                                border = BorderStroke(1.dp, Color(0xFF282828)),
-                                onClick = { onSelectHistory(entry) }
+                            TextButton(
+                                onClick = onClearHistory,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.plexohTvFocusable(shape = RoundedCornerShape(8.dp))
                             ) {
-                                Column {
-                                    Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                                        AsyncImage(
-                                            model = entry.thumbnailUrl,
-                                            contentDescription = entry.title,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                        if (progress > 0.02f) {
-                                            LinearProgressIndicator(
-                                                progress = { progress },
-                                                modifier = Modifier
-                                                    .align(Alignment.BottomCenter)
-                                                    .fillMaxWidth()
-                                                    .height(3.dp),
-                                                color = PlexohColors.ElectricCyan,
-                                                trackColor = Color.Black.copy(alpha = 0.55f)
+                                Text(
+                                    text = "Limpiar",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PlexohColors.TextSecondary
+                                )
+                            }
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(continueWatching, key = { "hist_${it.sourceUrl}" }) { entry ->
+                                val durationMs = (entry.durationSeconds * 1000L).coerceAtLeast(1L)
+                                val progress = if (entry.durationSeconds > 0L) {
+                                    (entry.positionMillis.toFloat() / durationMs).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                                Card(
+                                    modifier = Modifier
+                                        .width(172.dp)
+                                        .plexohTvFocusable(shape = RoundedCornerShape(12.dp)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)),
+                                    border = BorderStroke(1.dp, Color(0xFF282828)),
+                                    onClick = { onSelectHistory(entry) }
+                                ) {
+                                    Column {
+                                        Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                                            AsyncImage(
+                                                model = entry.thumbnailUrl,
+                                                contentDescription = entry.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            if (progress > 0.02f) {
+                                                LinearProgressIndicator(
+                                                    progress = { progress },
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomCenter)
+                                                        .fillMaxWidth()
+                                                        .height(3.dp),
+                                                    color = PlexohColors.ElectricCyan,
+                                                    trackColor = Color.Black.copy(alpha = 0.55f)
+                                                )
+                                            }
+                                        }
+                                        Column(modifier = Modifier.padding(8.dp)) {
+                                            Text(
+                                                text = entry.title,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = entry.author,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFFAAAAAA),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                    }
-                                    Column(modifier = Modifier.padding(8.dp)) {
-                                        Text(
-                                            text = entry.title,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = entry.author,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFFAAAAAA),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
                                     }
                                 }
                             }
@@ -1636,139 +1666,170 @@ private fun VideoResultsList(
                     }
                 }
             }
-        }
 
-        itemsIndexed(uniqueItems, key = { idx, item -> "${item.sourceUrl}_$idx" }) { index, item ->
-            if (index >= uniqueItems.lastIndex - 4) {
-                LaunchedEffect(uniqueItems.size, index) { onReachEnd(index) }
-            }
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)),
-                border = BorderStroke(1.dp, Color(0xFF262626)),
-                onClick = { onSelect(item) }
-            ) {
-                Column {
-                    Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                        AsyncImage(
-                            model = item.thumbnailUrl,
-                            contentDescription = item.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        Surface(
-                            modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
-                            color = Color.Black.copy(alpha = 0.8f),
-                            shape = RoundedCornerShape(5.dp)
-                        ) {
-                            Text(
-                                text = formatDuration(item.durationSeconds),
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White
-                            )
-                        }
+            itemsIndexed(
+                chunkedItems,
+                key = { rowIdx, rowItems -> rowItems.firstOrNull()?.sourceUrl?.let { "${it}_r$rowIdx" } ?: "row_$rowIdx" }
+            ) { rowIndex, rowItems ->
+                val maxItemIndex = ((rowIndex + 1) * columns - 1).coerceAtMost(uniqueItems.lastIndex)
+                if (maxItemIndex >= uniqueItems.lastIndex - 4) {
+                    LaunchedEffect(uniqueItems.size, rowIndex, columns) {
+                        onReachEnd(maxItemIndex)
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (!item.authorAvatarUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = item.authorAvatarUrl,
-                                contentDescription = "Avatar de ${item.author}",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(40.dp).clip(CircleShape)
-                            )
-                        } else {
-                            Surface(shape = CircleShape, color = PlexohColors.ElectricCyan.copy(alpha = 0.2f)) {
-                                Text(
-                                    text = item.author.take(1).uppercase(),
-                                    modifier = Modifier.padding(10.dp),
-                                    color = PlexohColors.ElectricCyan,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
-                            Text(
-                                item.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                buildString {
-                                    append(item.author)
-                                    item.viewCount?.let {
-                                        append(" · ")
-                                        append(formatViewCount(it))
-                                        append(" vistas")
-                                    }
-                                    item.uploadDate?.let {
-                                        append(" · ")
-                                        append(it)
-                                    }
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFAAAAAA),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val isPreparingDownload = item.sourceUrl in preparingDownloadUrls
-                        Box(
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    rowItems.forEach { item ->
+                        Card(
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .combinedClickable(
-                                    enabled = !isPreparingDownload,
-                                    role = Role.Button,
-                                    onClick = { onDownload(item) },
-                                    onLongClick = { onOpenDownloadOptions(item) }
-                                ),
-                            contentAlignment = Alignment.Center
+                                .weight(1f)
+                                .plexohTvFocusable(shape = RoundedCornerShape(16.dp)),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)),
+                            border = BorderStroke(1.dp, Color(0xFF262626)),
+                            onClick = { onSelect(item) }
                         ) {
-                            if (isPreparingDownload) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp,
-                                    color = PlexohColors.ElectricCyan
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Rounded.DownloadForOffline,
-                                    contentDescription = directQualityLabel?.let { "Descargar $it (mantén para opciones)" } ?: "Descargar",
-                                    tint = if (directQualityLabel != null) PlexohColors.ElectricCyan else Color.White
-                                )
+                            Column {
+                                Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                                    AsyncImage(
+                                        model = item.thumbnailUrl,
+                                        contentDescription = item.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Surface(
+                                        modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
+                                        color = Color.Black.copy(alpha = 0.8f),
+                                        shape = RoundedCornerShape(5.dp)
+                                    ) {
+                                        Text(
+                                            text = formatDuration(item.durationSeconds),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (!item.authorAvatarUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = item.authorAvatarUrl,
+                                            contentDescription = "Avatar de ${item.author}",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.size(40.dp).clip(CircleShape)
+                                        )
+                                    } else {
+                                        Surface(shape = CircleShape, color = PlexohColors.ElectricCyan.copy(alpha = 0.2f)) {
+                                            Text(
+                                                text = item.author.take(1).uppercase(),
+                                                modifier = Modifier.padding(10.dp),
+                                                color = PlexohColors.ElectricCyan,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+                                        Text(
+                                            item.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = Color.White,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            buildString {
+                                                append(item.author)
+                                                item.viewCount?.let {
+                                                    append(" · ")
+                                                    append(formatViewCount(it))
+                                                    append(" vistas")
+                                                }
+                                                item.uploadDate?.let {
+                                                    append(" · ")
+                                                    append(it)
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFFAAAAAA),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.End,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val isPreparingDownload = item.sourceUrl in preparingDownloadUrls
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .plexohTvFocusable(shape = CircleShape, enabled = !isPreparingDownload)
+                                            .combinedClickable(
+                                                enabled = !isPreparingDownload,
+                                                role = Role.Button,
+                                                onClick = { onDownload(item) },
+                                                onLongClick = { onOpenDownloadOptions(item) }
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isPreparingDownload) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(20.dp),
+                                                strokeWidth = 2.dp,
+                                                color = PlexohColors.ElectricCyan
+                                            )
+                                        } else {
+                                            Icon(
+                                                Icons.Rounded.DownloadForOffline,
+                                                contentDescription = directQualityLabel?.let { "Descargar $it (mantén para opciones)" } ?: "Descargar",
+                                                tint = if (directQualityLabel != null) PlexohColors.ElectricCyan else Color.White
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { onSave(item) },
+                                        modifier = Modifier.plexohTvFocusable(shape = CircleShape)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, "Agregar a playlist", tint = Color.White)
+                                    }
+                                    if (showLikes) {
+                                        IconButton(
+                                            onClick = { onOpenDetails(item, 1) },
+                                            modifier = Modifier.plexohTvFocusable(shape = CircleShape)
+                                        ) {
+                                            Icon(Icons.Rounded.ThumbUp, "Detalles y estadísticas", tint = Color.White)
+                                        }
+                                    }
+                                    if (showComments) {
+                                        IconButton(
+                                            onClick = { onOpenDetails(item, 2) },
+                                            modifier = Modifier.plexohTvFocusable(shape = CircleShape)
+                                        ) {
+                                            Icon(Icons.Rounded.ChatBubbleOutline, "Comentarios", tint = Color.White)
+                                        }
+                                    }
+                                    if (showShare) {
+                                        IconButton(
+                                            onClick = { onShare(item) },
+                                            modifier = Modifier.plexohTvFocusable(shape = CircleShape)
+                                        ) {
+                                            Icon(Icons.Rounded.Share, "Compartir", tint = Color.White)
+                                        }
+                                    }
+                                }
                             }
                         }
-                        IconButton(onClick = { onSave(item) }) {
-                            Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, "Agregar a playlist", tint = Color.White)
-                        }
-                        if (showLikes) {
-                            IconButton(onClick = { onOpenDetails(item, 1) }) {
-                                Icon(Icons.Rounded.ThumbUp, "Detalles y estadísticas", tint = Color.White)
-                            }
-                        }
-                        if (showComments) {
-                            IconButton(onClick = { onOpenDetails(item, 2) }) {
-                                Icon(Icons.Rounded.ChatBubbleOutline, "Comentarios", tint = Color.White)
-                            }
-                        }
-                        if (showShare) {
-                            IconButton(onClick = { onShare(item) }) {
-                                Icon(Icons.Rounded.Share, "Compartir", tint = Color.White)
-                            }
-                        }
+                    }
+                    repeat(columns - rowItems.size) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -1874,12 +1935,104 @@ private fun VideoPlaybackContent(
         val base = if (fromStream.isNotEmpty()) fromStream else items.filterNot { it.sourceUrl == item.sourceUrl }
         base.distinctBy { it.sourceUrl }
     }
+    val playbackContext = LocalContext.current
+    val playbackActivity = remember(playbackContext) { playbackContext.findPlexohActivity() }
+    val originalOrientation = remember(playbackActivity) {
+        playbackActivity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
     var fullscreen by remember(item.sourceUrl) { mutableStateOf(false) }
+    var forceLandscape by remember(item.sourceUrl) { mutableStateOf(true) }
     var showFullscreenControls by remember(item.sourceUrl) { mutableStateOf(true) }
+
+    SideEffect {
+        if (playbackActivity != null) {
+            val controller = WindowCompat.getInsetsController(
+                playbackActivity.window,
+                playbackActivity.window.decorView
+            )
+            if (fullscreen) {
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+                playbackActivity.requestedOrientation = if (forceLandscape) {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                }
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+                playbackActivity.requestedOrientation = originalOrientation
+            }
+        }
+    }
+
+    DisposableEffect(playbackActivity, originalOrientation) {
+        onDispose {
+            if (playbackActivity != null) {
+                WindowCompat.getInsetsController(
+                    playbackActivity.window,
+                    playbackActivity.window.decorView
+                ).show(WindowInsetsCompat.Type.systemBars())
+                playbackActivity.requestedOrientation = originalOrientation
+            }
+        }
+    }
 
     if (fullscreen) {
         BackHandler { fullscreen = false }
-        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .focusable()
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.MediaPlayPause, Key.Spacebar -> {
+                            showFullscreenControls = true
+                            if (player.isPlaying) player.pause() else player.play()
+                            true
+                        }
+                        Key.MediaFastForward -> {
+                            showFullscreenControls = true
+                            playbackManager.seekRelative(10_000L)
+                            true
+                        }
+                        Key.MediaRewind -> {
+                            showFullscreenControls = true
+                            playbackManager.seekRelative(-10_000L)
+                            true
+                        }
+                        Key.DirectionRight -> {
+                            if (!showFullscreenControls && isPlaying) {
+                                showFullscreenControls = true
+                                playbackManager.seekRelative(10_000L)
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        Key.DirectionLeft -> {
+                            if (!showFullscreenControls && isPlaying) {
+                                showFullscreenControls = true
+                                playbackManager.seekRelative(-10_000L)
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionUp, Key.DirectionDown -> {
+                            if (!showFullscreenControls && isPlaying) {
+                                showFullscreenControls = true
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        else -> false
+                    }
+                }
+        ) {
             key("fullscreen", player) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
@@ -1962,14 +2115,27 @@ private fun VideoPlaybackContent(
                         )
                         IconButton(
                             onClick = castSelectedVideo,
-                            enabled = canCast
+                            enabled = canCast,
+                            modifier = Modifier.plexohTvFocusable(shape = CircleShape, enabled = canCast)
                         ) {
                             Icon(Icons.Rounded.Cast, "Transmitir a TV", tint = PlexohColors.ElectricCyan)
                         }
-                        IconButton(onClick = onOpenOptions) {
+                        IconButton(
+                            onClick = { forceLandscape = !forceLandscape },
+                            modifier = Modifier.plexohTvFocusable(shape = CircleShape)
+                        ) {
+                            Icon(Icons.Rounded.ScreenRotation, "Rotar pantalla", tint = Color.White)
+                        }
+                        IconButton(
+                            onClick = onOpenOptions,
+                            modifier = Modifier.plexohTvFocusable(shape = CircleShape)
+                        ) {
                             Icon(Icons.Rounded.Tune, "Opciones de reproducción", tint = Color.White)
                         }
-                        IconButton(onClick = { fullscreen = false }) {
+                        IconButton(
+                            onClick = { fullscreen = false },
+                            modifier = Modifier.plexohTvFocusable(shape = CircleShape)
+                        ) {
                             Icon(Icons.Rounded.FullscreenExit, "Salir de pantalla completa", tint = Color.White)
                         }
                     }
@@ -1979,6 +2145,7 @@ private fun VideoPlaybackContent(
                             .align(Alignment.Center)
                             .size(64.dp)
                             .clip(CircleShape)
+                            .plexohTvFocusable(shape = CircleShape)
                             .background(Color.Black.copy(alpha = 0.5f))
                     ) {
                         Icon(
@@ -2009,124 +2176,137 @@ private fun VideoPlaybackContent(
         return
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 14.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver a Videos", tint = Color.White)
+    val primaryPlaybackPane: @Composable (Boolean) -> Unit = { isTwoPane ->
+        Column(
+            modifier = if (isTwoPane) {
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            } else {
+                Modifier.fillMaxWidth()
             }
-            Text(
-                text = item.title,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            IconButton(onClick = onOpenOptions) {
-                Icon(Icons.Rounded.Tune, "Opciones", tint = PlexohColors.ElectricCyan)
-            }
-            IconButton(
-                onClick = castSelectedVideo,
-                enabled = canCast
-            ) {
-                Icon(Icons.Rounded.Cast, "Transmitir a TV", tint = PlexohColors.ElectricCyan)
-            }
-        }
-
-        Box(
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black),
-            contentAlignment = Alignment.Center
         ) {
-            key("portrait", player) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { viewContext ->
-                        (LayoutInflater.from(viewContext).inflate(
-                            R.layout.view_plexoh_texture_player,
-                            android.widget.FrameLayout(viewContext),
-                            false
-                        ) as PlayerView).apply {
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                            )
-                            useController = false
-                            setKeepContentOnPlayerReset(true)
-                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            this.player = player
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (isTwoPane) Modifier.heightIn(max = 420.dp) else Modifier)
+                    .aspectRatio(16f / 9f)
+                    .background(Color.Black)
+                    .focusable()
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (event.key) {
+                            Key.MediaPlayPause, Key.Spacebar -> {
+                                if (player.isPlaying) player.pause() else player.play()
+                                true
+                            }
+                            Key.MediaFastForward -> {
+                                playbackManager.seekRelative(10_000L)
+                                true
+                            }
+                            Key.MediaRewind -> {
+                                playbackManager.seekRelative(-10_000L)
+                                true
+                            }
+                            else -> false
                         }
                     },
-                    update = { view ->
-                        if (view.player !== player) view.player = player
-                    },
-                    onRelease = { view ->
-                        view.player = null
-                    }
-                )
-            }
-            PlayerGestureOverlay(
-                modifier = Modifier.matchParentSize(),
-                player = player,
-                enabled = gesturesEnabled,
-                onHoldSpeedChange = onHoldSpeedChange
-            )
-            if (isSpeedBoostActive) {
-                Surface(
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color.Black.copy(alpha = 0.72f)
-                ) {
-                    Text(
-                        text = "2.0x >>",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        color = PlexohColors.ElectricCyan,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold
+                contentAlignment = Alignment.Center
+            ) {
+                key("portrait", player) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { viewContext ->
+                            (LayoutInflater.from(viewContext).inflate(
+                                R.layout.view_plexoh_texture_player,
+                                android.widget.FrameLayout(viewContext),
+                                false
+                            ) as PlayerView).apply {
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                useController = false
+                                setKeepContentOnPlayerReset(true)
+                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                this.player = player
+                            }
+                        },
+                        update = { view ->
+                            if (view.player !== player) view.player = player
+                        },
+                        onRelease = { view ->
+                            view.player = null
+                        }
                     )
                 }
-            }
-            IconButton(
-                onClick = { fullscreen = true },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
-            ) {
-                Icon(Icons.Rounded.Fullscreen, "Pantalla completa", tint = Color.White)
-            }
-            if ((sources == null && isResolving) || (sources != null && isBuffering && playbackState == Player.STATE_BUFFERING)) {
-                CircularProgressIndicator(color = PlexohColors.ElectricCyan)
-            } else if (sources == null && playbackError != null) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF181818).copy(alpha = 0.94f),
-                    border = BorderStroke(1.dp, Color(0xFF333333)),
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                PlayerGestureOverlay(
+                    modifier = Modifier.matchParentSize(),
+                    player = player,
+                    enabled = gesturesEnabled,
+                    onHoldSpeedChange = onHoldSpeedChange
+                )
+                if (isSpeedBoostActive) {
+                    Surface(
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.Black.copy(alpha = 0.72f)
                     ) {
                         Text(
-                            text = playbackError,
-                            color = Color.White,
-                            style = MaterialTheme.typography.bodySmall,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            text = "2.0x >>",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            color = PlexohColors.ElectricCyan,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
                         )
-                        Button(
-                            onClick = onRetry,
-                            colors = ButtonDefaults.buttonColors(containerColor = PlexohColors.ElectricCyan)
+                    }
+                }
+                IconButton(
+                    onClick = {
+                        forceLandscape = true
+                        fullscreen = true
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .plexohTvFocusable(shape = CircleShape)
+                ) {
+                    Icon(Icons.Rounded.Fullscreen, "Pantalla completa", tint = Color.White)
+                }
+                if ((sources == null && isResolving) || (sources != null && isBuffering && playbackState == Player.STATE_BUFFERING)) {
+                    CircularProgressIndicator(color = PlexohColors.ElectricCyan)
+                } else if (sources == null && playbackError != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF181818).copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, Color(0xFF333333)),
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = PlexohColors.OnCyan)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Reintentar", color = PlexohColors.OnCyan)
+                            Text(
+                                text = playbackError,
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodySmall,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Button(
+                                onClick = onRetry,
+                                colors = ButtonDefaults.buttonColors(containerColor = PlexohColors.ElectricCyan)
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = PlexohColors.OnCyan)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Reintentar", color = PlexohColors.OnCyan)
+                            }
                         }
                     }
                 }
             }
-        }
 
         Text(
             item.title,
@@ -2480,57 +2660,134 @@ private fun VideoPlaybackContent(
             }
         }
 
-        Text("Videos relacionados", color = PlexohColors.ElectricCyan, style = MaterialTheme.typography.titleSmall)
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(bottom = 16.dp)
-        ) {
-            items(related, key = ShortVideoItem::sourceUrl) { relatedItem ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().clickable { onSelectRelated(relatedItem) }.padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AsyncImage(
-                        model = relatedItem.thumbnailUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
-                    )
-                    Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
-                        Text(relatedItem.title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(relatedItem.author, color = PlexohColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
-                    }
-                    val isPreparingRelated = relatedItem.sourceUrl in preparingDownloadUrls
-                    Box(
+        }
+    }
+
+    val relatedPaneContent: @Composable (Modifier) -> Unit = { paneModifier ->
+        Column(modifier = paneModifier) {
+            Text(
+                "Videos relacionados",
+                color = PlexohColors.ElectricCyan,
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 16.dp)
+            ) {
+                items(related, key = ShortVideoItem::sourceUrl) { relatedItem ->
+                    Row(
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .combinedClickable(
-                                enabled = !isPreparingRelated,
-                                role = Role.Button,
-                                onClick = { onDownload(relatedItem) },
-                                onLongClick = { onOpenDownloadOptions(relatedItem) }
-                            ),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .plexohTvFocusable(shape = RoundedCornerShape(10.dp))
+                            .clickable { onSelectRelated(relatedItem) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (isPreparingRelated) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = PlexohColors.ElectricCyan
-                            )
-                        } else {
-                            Icon(
-                                Icons.Rounded.DownloadForOffline,
-                                contentDescription = directQualityLabel?.let { "Descargar $it (mantén para opciones)" } ?: "Descargar",
-                                tint = if (directQualityLabel != null) PlexohColors.ElectricCyan else Color.White
-                            )
+                        AsyncImage(
+                            model = relatedItem.thumbnailUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
+                        )
+                        Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text(relatedItem.title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(relatedItem.author, color = PlexohColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                        }
+                        val isPreparingRelated = relatedItem.sourceUrl in preparingDownloadUrls
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .plexohTvFocusable(shape = CircleShape, enabled = !isPreparingRelated)
+                                .combinedClickable(
+                                    enabled = !isPreparingRelated,
+                                    role = Role.Button,
+                                    onClick = { onDownload(relatedItem) },
+                                    onLongClick = { onOpenDownloadOptions(relatedItem) }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isPreparingRelated) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = PlexohColors.ElectricCyan
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Rounded.DownloadForOffline,
+                                    contentDescription = directQualityLabel?.let { "Descargar $it (mantén para opciones)" } ?: "Descargar",
+                                    tint = if (directQualityLabel != null) PlexohColors.ElectricCyan else Color.White
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { onSave(relatedItem) },
+                            modifier = Modifier.plexohTvFocusable(shape = CircleShape)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, "Agregar a playlist", tint = Color.White)
                         }
                     }
-                    IconButton(onClick = { onSave(relatedItem) }) {
-                        Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, "Agregar a playlist", tint = Color.White)
+                }
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.plexohTvFocusable(shape = CircleShape)
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver a Videos", tint = Color.White)
+            }
+            Text(
+                text = item.title,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            IconButton(
+                onClick = onOpenOptions,
+                modifier = Modifier.plexohTvFocusable(shape = CircleShape)
+            ) {
+                Icon(Icons.Rounded.Tune, "Opciones", tint = PlexohColors.ElectricCyan)
+            }
+            IconButton(
+                onClick = castSelectedVideo,
+                enabled = canCast,
+                modifier = Modifier.plexohTvFocusable(shape = CircleShape, enabled = canCast)
+            ) {
+                Icon(Icons.Rounded.Cast, "Transmitir a TV", tint = PlexohColors.ElectricCyan)
+            }
+        }
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            if (maxWidth >= 720.dp) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Box(modifier = Modifier.weight(1.35f).fillMaxHeight()) {
+                        primaryPlaybackPane(true)
                     }
+                    relatedPaneContent(Modifier.weight(0.85f).fillMaxHeight())
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    primaryPlaybackPane(false)
+                    relatedPaneContent(Modifier.weight(1f).fillMaxWidth())
                 }
             }
         }

@@ -9,6 +9,7 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Environment
+import android.os.PowerManager
 import android.util.Log
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
@@ -64,10 +65,18 @@ class MediaDownloadWorker @AssistedInject constructor(
             notificationManager.cancel(notificationIdFor(downloadId))
             return Result.failure()
         }
+        if (item.status == STATUS_PAUSED && item.errorMessage == "Pausado") {
+            notificationManager.cancel(notificationIdFor(downloadId))
+            return Result.success()
+        }
         val settings = preferences.state.value
 
         if (!networkChecker.isNetworkAvailable()) {
             val msg = networkChecker.getNetworkErrorMessage()
+            if (runAttemptCount < 4) {
+                downloadDao.updateStatus(item.id, STATUS_QUEUED, "Esperando conexión de red...")
+                return Result.retry()
+            }
             downloadDao.updateStatus(item.id, STATUS_FAILED, msg)
             return Result.failure()
         }
@@ -88,9 +97,13 @@ class MediaDownloadWorker @AssistedInject constructor(
         var succeeded = false
         var lastFailureMessage: String? = null
 
+        var shouldRetryWorker = false
+        var wakeLockAcquired = false
+
         try {
             ensureChannel()
             setForeground(createForegroundInfo(resolvedTitle, item.progress))
+            wakeLockAcquired = SharedDownloadWakeLock.acquire(appContext)
             concurrencyLimiter.withSlot {
                 if (isStopped) throw CancellationException("WorkManager detuvo la descarga")
                 val wifiLockAcquired = SharedDownloadWifiLock.acquire(appContext)
@@ -124,6 +137,14 @@ class MediaDownloadWorker @AssistedInject constructor(
                                 resolution = resolvedResolution,
                                 thumbnailPath = resolvedThumb,
                                 durationSeconds = fetchedMeta.durationSeconds.coerceAtLeast(item.durationSeconds)
+                            )
+                        )
+                        notificationManager.notify(
+                            notificationIdFor(item.id),
+                            buildNotification(
+                                title = resolvedTitle,
+                                progress = maxObservedPct,
+                                isProcessing = false
                             )
                         )
                     }
@@ -285,32 +306,61 @@ class MediaDownloadWorker @AssistedInject constructor(
             Log.e(TAG, "Descarga ${item.id}: $lastFailureMessage", timeout)
             DiagnosticLogger.record("MediaDownloadWorker", "Descarga ${item.id}: $lastFailureMessage", timeout)
             withContext(NonCancellable) {
-                downloadDao.updateStatus(item.id, STATUS_FAILED, lastFailureMessage)
+                val latest = downloadDao.getById(item.id)
+                if (latest != null && latest.status != STATUS_PAUSED && !isStopped && runAttemptCount < 2) {
+                    shouldRetryWorker = true
+                    downloadDao.updateStatus(item.id, STATUS_QUEUED, "Sin respuesta; reintentando en segundo plano...")
+                } else if (latest != null && latest.status != STATUS_PAUSED) {
+                    downloadDao.updateStatus(item.id, STATUS_FAILED, lastFailureMessage)
+                }
             }
         } catch (ce: CancellationException) {
-            Log.i(TAG, "Descarga ${item.id} cancelada; se conserva como pausada", ce)
+            Log.i(TAG, "Descarga ${item.id} cancelada o detenida por el sistema", ce)
             withContext(NonCancellable) {
-                downloadDao.updateStatus(item.id, STATUS_PAUSED, "Descarga pausada o interrumpida")
+                val latest = downloadDao.getById(item.id)
+                when {
+                    latest == null -> Unit
+                    latest.status == STATUS_PAUSED -> Unit
+                    else -> downloadDao.updateStatus(item.id, STATUS_QUEUED, "En cola para continuar en segundo plano")
+                }
             }
             throw ce
         } catch (t: Throwable) {
             if (t is CancellationException || isStopped) {
                 Log.i(TAG, "Descarga ${item.id} detenida por WorkManager", t)
                 withContext(NonCancellable) {
-                    downloadDao.updateStatus(item.id, STATUS_PAUSED, "Descarga pausada o interrumpida")
+                    val latest = downloadDao.getById(item.id)
+                    when {
+                        latest == null -> Unit
+                        latest.status == STATUS_PAUSED -> Unit
+                        else -> downloadDao.updateStatus(item.id, STATUS_QUEUED, "En cola para continuar en segundo plano")
+                    }
                 }
                 if (t is CancellationException) throw t
                 throw CancellationException("WorkManager detuvo la descarga").apply { initCause(t) }
             }
-            val errorMessage = t.message ?: t.javaClass.simpleName
-            Log.e(TAG, "Fallo en la descarga ${item.id}: $errorMessage", t)
-            DiagnosticLogger.record("MediaDownloadWorker", "Fallo en la descarga ${item.id}", t)
-            lastFailureMessage = errorMessage
-            withContext(NonCancellable) {
-                downloadDao.updateStatus(item.id, STATUS_FAILED, errorMessage)
+            if (isTransientBackgroundError(t) && runAttemptCount < 3) {
+                shouldRetryWorker = true
+                withContext(NonCancellable) {
+                    val latest = downloadDao.getById(item.id)
+                    if (latest != null && latest.status != STATUS_PAUSED) {
+                        downloadDao.updateStatus(item.id, STATUS_QUEUED, "Conexión inestable; reintentando en segundo plano...")
+                    }
+                }
+            } else {
+                val errorMessage = t.message ?: t.javaClass.simpleName
+                Log.e(TAG, "Fallo en la descarga ${item.id}: $errorMessage", t)
+                DiagnosticLogger.record("MediaDownloadWorker", "Fallo en la descarga ${item.id}", t)
+                lastFailureMessage = errorMessage
+                withContext(NonCancellable) {
+                    downloadDao.updateStatus(item.id, STATUS_FAILED, errorMessage)
+                }
             }
         } finally {
             try {
+                if (wakeLockAcquired) {
+                    SharedDownloadWakeLock.release()
+                }
                 notificationManager.cancel(notificationIdFor(item.id))
             } finally {
                 withContext(NonCancellable) {
@@ -319,7 +369,50 @@ class MediaDownloadWorker @AssistedInject constructor(
             }
         }
 
-        return if (succeeded) Result.success() else Result.failure()
+        return when {
+            succeeded -> Result.success()
+            shouldRetryWorker -> Result.retry()
+            else -> Result.failure()
+        }
+    }
+
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        ensureChannel()
+        val downloadId = inputData.getString(KEY_DOWNLOAD_ID).orEmpty()
+        val existing = if (downloadId.isNotBlank()) {
+            runCatching { downloadDao.getById(downloadId) }.getOrNull()
+        } else {
+            null
+        }
+        return createForegroundInfo(
+            title = existing?.title?.takeIf { it.isNotBlank() } ?: "Descarga en segundo plano",
+            progress = existing?.progress ?: 0
+        )
+    }
+
+    private fun isTransientBackgroundError(error: Throwable): Boolean {
+        var current: Throwable? = error
+        while (current != null) {
+            if (current is java.net.SocketTimeoutException ||
+                current is java.net.UnknownHostException ||
+                current is java.net.ConnectException ||
+                current is java.io.InterruptedIOException ||
+                current is java.io.EOFException
+            ) {
+                return true
+            }
+            val msg = current.message?.lowercase().orEmpty()
+            if (msg.contains("timed out") ||
+                msg.contains("connection reset") ||
+                msg.contains("broken pipe") ||
+                msg.contains("software caused connection abort") ||
+                msg.contains("network is unreachable")
+            ) {
+                return true
+            }
+            current = current.cause
+        }
+        return false
     }
 
     private fun extractMediaMetadata(file: File): Pair<Long, String?> {
@@ -581,6 +674,53 @@ internal object SharedDownloadWifiLock {
             refCount = 0
             runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
             wifiLock = null
+        }
+    }
+}
+
+internal object SharedDownloadWakeLock {
+    private const val WAKE_LOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L
+    private val lockGuard = Any()
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var refCount: Int = 0
+
+    fun acquire(context: Context): Boolean {
+        return synchronized(lockGuard) {
+            val manager = context.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                ?: return@synchronized false
+            val lock = wakeLock ?: manager.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "plexoh:download_wakelock"
+            )?.apply {
+                setReferenceCounted(false)
+            }.also { wakeLock = it } ?: return@synchronized false
+
+            if (refCount == 0 && !lock.isHeld) {
+                val acquired = runCatching {
+                    lock.acquire(WAKE_LOCK_TIMEOUT_MS)
+                    true
+                }.onFailure { error ->
+                    DiagnosticLogger.record("MediaDownloadWorker", "No se pudo adquirir WakeLock compartido", error)
+                }.getOrDefault(false)
+                if (!acquired) return@synchronized false
+            }
+            refCount += 1
+            true
+        }
+    }
+
+    fun release() {
+        synchronized(lockGuard) {
+            if (refCount > 0) {
+                refCount -= 1
+            }
+            if (refCount == 0) {
+                runCatching {
+                    wakeLock?.takeIf { it.isHeld }?.release()
+                }.onFailure { error ->
+                    DiagnosticLogger.record("MediaDownloadWorker", "No se pudo liberar WakeLock compartido", error)
+                }
+            }
         }
     }
 }

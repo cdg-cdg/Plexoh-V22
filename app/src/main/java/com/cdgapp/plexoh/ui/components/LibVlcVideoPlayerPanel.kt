@@ -11,6 +11,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -65,6 +66,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -425,6 +431,75 @@ internal fun LibVlcVideoPlayerPanel(
         baseContainerModifier
     } else {
         baseContainerModifier
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                fun seekRelativeVlc(deltaMs: Long) {
+                    val maxLen = totalDurationMs.coerceAtLeast(mediaPlayer.length).coerceAtLeast(0L)
+                    val baseTime = mediaPlayer.time.coerceAtLeast(currentTimeMs)
+                    val nextPos = if (maxLen > 0L) {
+                        (baseTime + deltaMs).coerceIn(0L, maxLen)
+                    } else {
+                        (baseTime + deltaMs).coerceAtLeast(0L)
+                    }
+                    runCatching { mediaPlayer.time = nextPos }
+                    currentTimeMs = nextPos
+                    gestureHudIcon = if (deltaMs >= 0) "FWD" else "REW"
+                    gestureHudText = if (deltaMs >= 0) "+10s" else "-10s"
+                }
+                when (event.key) {
+                    Key.MediaPlayPause, Key.Spacebar -> {
+                        controlsVisible = true
+                        runCatching {
+                            if (mediaPlayer.isPlaying) {
+                                mediaPlayer.pause()
+                                isPlaying = false
+                            } else {
+                                mediaPlayer.play()
+                                isPlaying = true
+                            }
+                        }
+                        true
+                    }
+                    Key.MediaFastForward -> {
+                        controlsVisible = true
+                        seekRelativeVlc(10_000L)
+                        true
+                    }
+                    Key.MediaRewind -> {
+                        controlsVisible = true
+                        seekRelativeVlc(-10_000L)
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        if (!controlsVisible && isPlaying) {
+                            controlsVisible = true
+                            seekRelativeVlc(10_000L)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    Key.DirectionLeft -> {
+                        if (!controlsVisible && isPlaying) {
+                            controlsVisible = true
+                            seekRelativeVlc(-10_000L)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionUp, Key.DirectionDown -> {
+                        if (!controlsVisible && isPlaying) {
+                            controlsVisible = true
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    else -> false
+                }
+            }
             .onSizeChanged { videoBoxSize = it }
             .pointerInput(videoBoxSize) {
                 detectTapGestures(
@@ -563,6 +638,7 @@ internal fun LibVlcVideoPlayerPanel(
                                 onClick = onRequestInfo,
                                 modifier = Modifier
                                     .size(38.dp)
+                                    .plexohTvFocusable(shape = CircleShape)
                                     .background(Color.Black.copy(alpha = 0.45f), CircleShape)
                             ) {
                                 Icon(Icons.Rounded.Info, contentDescription = "Información técnica", tint = Color.White, modifier = Modifier.size(18.dp))
@@ -571,6 +647,7 @@ internal fun LibVlcVideoPlayerPanel(
                                 onClick = onToggleOrientation,
                                 modifier = Modifier
                                     .size(38.dp)
+                                    .plexohTvFocusable(shape = CircleShape)
                                     .background(Color.Black.copy(alpha = 0.45f), CircleShape)
                             ) {
                                 Icon(Icons.Rounded.ScreenRotation, contentDescription = "Rotar pantalla", tint = Color.White, modifier = Modifier.size(18.dp))
@@ -580,6 +657,7 @@ internal fun LibVlcVideoPlayerPanel(
                             onClick = onToggleResizeMode,
                             modifier = Modifier
                                 .size(38.dp)
+                                .plexohTvFocusable(shape = CircleShape)
                                 .background(Color.Black.copy(alpha = 0.45f), CircleShape)
                         ) {
                             Icon(
@@ -593,6 +671,7 @@ internal fun LibVlcVideoPlayerPanel(
                             onClick = onToggleFullscreen,
                             modifier = Modifier
                                 .size(38.dp)
+                                .plexohTvFocusable(shape = CircleShape)
                                 .background(Color.Black.copy(alpha = 0.45f), CircleShape)
                                 .testTag("vlc_fullscreen_btn")
                         ) {
@@ -618,6 +697,7 @@ internal fun LibVlcVideoPlayerPanel(
                                 enabled = currentIndex > 0,
                                 modifier = Modifier
                                     .size(48.dp)
+                                    .plexohTvFocusable(shape = CircleShape, enabled = currentIndex > 0)
                                     .background(Color.Black.copy(alpha = 0.55f), CircleShape)
                             ) {
                                 Icon(
@@ -642,6 +722,7 @@ internal fun LibVlcVideoPlayerPanel(
                             },
                             modifier = Modifier
                                 .size(56.dp)
+                                .plexohTvFocusable(shape = CircleShape, focusBorderColor = Color.White)
                                 .background(PlexohColors.ElectricCyan, CircleShape)
                                 .testTag("vlc_play_pause_button")
                         ) {

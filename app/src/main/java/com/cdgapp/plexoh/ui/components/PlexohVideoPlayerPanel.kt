@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +57,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -358,6 +364,63 @@ internal fun PlexohVideoPlayerPanel(
         baseContainerModifier
     } else {
         baseContainerModifier
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.MediaPlayPause, Key.Spacebar -> {
+                        controlsVisible = true
+                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                        true
+                    }
+                    Key.MediaFastForward -> {
+                        controlsVisible = true
+                        val maxDur = exoPlayer.duration
+                        val next = (exoPlayer.currentPosition + 10_000L).let {
+                            if (maxDur > 0L) it.coerceIn(0L, maxDur) else it.coerceAtLeast(0L)
+                        }
+                        exoPlayer.seekTo(next)
+                        true
+                    }
+                    Key.MediaRewind -> {
+                        controlsVisible = true
+                        val next = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
+                        exoPlayer.seekTo(next)
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        if (!controlsVisible && isPlaying) {
+                            controlsVisible = true
+                            val maxDur = exoPlayer.duration
+                            val next = (exoPlayer.currentPosition + 10_000L).let {
+                                if (maxDur > 0L) it.coerceIn(0L, maxDur) else it.coerceAtLeast(0L)
+                            }
+                            exoPlayer.seekTo(next)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    Key.DirectionLeft -> {
+                        if (!controlsVisible && isPlaying) {
+                            controlsVisible = true
+                            exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionUp, Key.DirectionDown -> {
+                        if (!controlsVisible && isPlaying) {
+                            controlsVisible = true
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    else -> false
+                }
+            }
             .onSizeChanged { videoBoxSize = it }
             .pointerInput(videoBoxSize) {
                 detectTapGestures(
@@ -443,6 +506,7 @@ internal fun PlexohVideoPlayerPanel(
                                 onClick = onRequestInfo,
                                 modifier = Modifier
                                     .size(38.dp)
+                                    .plexohTvFocusable(shape = CircleShape)
                                     .background(Color.Black.copy(alpha = 0.45f), CircleShape)
                             ) {
                                 Icon(Icons.Rounded.Info, contentDescription = "Información técnica", tint = Color.White, modifier = Modifier.size(18.dp))
@@ -451,6 +515,7 @@ internal fun PlexohVideoPlayerPanel(
                                 onClick = onToggleOrientation,
                                 modifier = Modifier
                                     .size(38.dp)
+                                    .plexohTvFocusable(shape = CircleShape)
                                     .background(Color.Black.copy(alpha = 0.45f), CircleShape)
                             ) {
                                 Icon(Icons.Rounded.ScreenRotation, contentDescription = "Rotar pantalla", tint = Color.White, modifier = Modifier.size(18.dp))
@@ -460,6 +525,7 @@ internal fun PlexohVideoPlayerPanel(
                             onClick = onToggleResizeMode,
                             modifier = Modifier
                                 .size(38.dp)
+                                .plexohTvFocusable(shape = CircleShape)
                                 .background(Color.Black.copy(alpha = 0.45f), CircleShape)
                         ) {
                             Icon(
@@ -473,6 +539,7 @@ internal fun PlexohVideoPlayerPanel(
                             onClick = onToggleFullscreen,
                             modifier = Modifier
                                 .size(38.dp)
+                                .plexohTvFocusable(shape = CircleShape)
                                 .background(Color.Black.copy(alpha = 0.45f), CircleShape)
                                 .testTag("video_fullscreen_btn")
                         ) {
@@ -492,7 +559,8 @@ internal fun PlexohVideoPlayerPanel(
                     ) {
                         IconButton(
                             onClick = { exoPlayer.seekToPreviousMediaItem() },
-                            enabled = exoPlayer.hasPreviousMediaItem()
+                            enabled = exoPlayer.hasPreviousMediaItem(),
+                            modifier = Modifier.plexohTvFocusable(shape = CircleShape, enabled = exoPlayer.hasPreviousMediaItem())
                         ) {
                             Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White)
                         }
@@ -500,6 +568,7 @@ internal fun PlexohVideoPlayerPanel(
                             onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
                             modifier = Modifier
                                 .size(64.dp)
+                                .plexohTvFocusable(shape = CircleShape, focusBorderColor = Color.White)
                                 .background(PlexohColors.ElectricCyan, CircleShape)
                         ) {
                             Icon(
@@ -511,7 +580,8 @@ internal fun PlexohVideoPlayerPanel(
                         }
                         IconButton(
                             onClick = { exoPlayer.seekToNextMediaItem() },
-                            enabled = exoPlayer.hasNextMediaItem()
+                            enabled = exoPlayer.hasNextMediaItem(),
+                            modifier = Modifier.plexohTvFocusable(shape = CircleShape, enabled = exoPlayer.hasNextMediaItem())
                         ) {
                             Icon(Icons.Rounded.SkipNext, null, tint = Color.White)
                         }

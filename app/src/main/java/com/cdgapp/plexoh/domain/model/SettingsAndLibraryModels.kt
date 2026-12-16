@@ -88,6 +88,10 @@ enum class ThemeAccentOption(
     SUNSET("Atardecer Ámbar", 0xFFFFAB40, ThemeCategory.CLASSIC_DARK),
     SLATE("Pizarra Profunda", 0xFF90A4AE, ThemeCategory.CLASSIC_DARK),
     ELECTRIC_VIOLET("Violeta Eléctrico", 0xFFD500F9, ThemeCategory.CLASSIC_DARK),
+    OCEAN_TEAL("Turquesa Oceánico", 0xFF1DE9B6, ThemeCategory.CLASSIC_DARK),
+    CORAL_BLAZE("Coral Nocturno", 0xFFFF6E6E, ThemeCategory.CLASSIC_DARK),
+    ROYAL_SAPPHIRE("Zafiro Nocturno", 0xFF5C8AFF, ThemeCategory.CLASSIC_DARK),
+    GOLD_CHAMPAGNE("Oro Champán", 0xFFE6C27A, ThemeCategory.CLASSIC_DARK),
 
     // Variantes de Modo Oscuro con acentos y resaltados llamativos
     DARK_ICE_CYAN("Oscuro Obsidiana Cian", 0xFF18FFFF, ThemeCategory.VIBRANT_DARK),
@@ -97,6 +101,10 @@ enum class ThemeAccentOption(
     DARK_CRIMSON_RUBY("Oscuro Rubí Carmesí", 0xFFFF1744, ThemeCategory.VIBRANT_DARK),
     DARK_COBALT_BLUE("Oscuro Cobalto Eléctrico", 0xFF448AFF, ThemeCategory.VIBRANT_DARK),
     DARK_ROYAL_INDIGO("Oscuro Índigo Real", 0xFF7C4DFF, ThemeCategory.VIBRANT_DARK),
+    DARK_NEON_MAGENTA("Oscuro Magenta Vivo", 0xFFFF2EE6, ThemeCategory.VIBRANT_DARK),
+    DARK_AQUA_MINT("Oscuro Menta Eléctrica", 0xFF00FFA3, ThemeCategory.VIBRANT_DARK),
+    DARK_ULTRA_VIOLET("Oscuro Ultravioleta", 0xFF9D4EDD, ThemeCategory.VIBRANT_DARK),
+    DARK_AURORA_SKY("Oscuro Aurora Boreal", 0xFF38BDF8, ThemeCategory.VIBRANT_DARK),
 
     // Futuristas / Cyberpunk / Neón
     CYBERPUNK_NEON("Cyberpunk Neón 2077", 0xFFFF2A85, ThemeCategory.FUTURISTIC_NEON),
@@ -105,12 +113,20 @@ enum class ThemeAccentOption(
     SYNTHWAVE_VAPOR("Synthwave Retro", 0xFFFF4DFF, ThemeCategory.FUTURISTIC_NEON),
     PLASMA_ACID("Plasma Ácido Neón", 0xFFC6FF00, ThemeCategory.FUTURISTIC_NEON),
     NEON_INFRARED("Neón Infrarrojo", 0xFFFF3D00, ThemeCategory.FUTURISTIC_NEON),
+    CYBER_HOLOGRAM("Holograma 3000", 0xFF00FFD1, ThemeCategory.FUTURISTIC_NEON),
+    CYBER_HYPER_GOLD("Hiperoro Cibernético", 0xFFFFEA00, ThemeCategory.FUTURISTIC_NEON),
+    CYBER_CRIMSON_GRID("Red Carmesí Cyber", 0xFFFF1F5A, ThemeCategory.FUTURISTIC_NEON),
+    CYBER_QUANTUM_BLUE("Cuántico Neón Azul", 0xFF2979FF, ThemeCategory.FUTURISTIC_NEON),
 
     // Modos de Alto Contraste (OLED puro y Claro Día)
     HIGH_CONTRAST_OLED_CYAN("Alto Contraste OLED Cian", 0xFF00F5FF, ThemeCategory.HIGH_CONTRAST),
     HIGH_CONTRAST_OLED_GREEN("Alto Contraste OLED Verde", 0xFF00FF85, ThemeCategory.HIGH_CONTRAST),
     HIGH_CONTRAST_OLED_AMBER("Alto Contraste OLED Ámbar", 0xFFFFD000, ThemeCategory.HIGH_CONTRAST),
-    HIGH_CONTRAST_LIGHT("Alto Contraste Claro (Día)", 0xFF0057D9, ThemeCategory.HIGH_CONTRAST)
+    HIGH_CONTRAST_OLED_MAGENTA("Alto Contraste OLED Magenta", 0xFFFF4DFF, ThemeCategory.HIGH_CONTRAST),
+    HIGH_CONTRAST_OLED_WHITE("Alto Contraste OLED Puro", 0xFFFFFFFF, ThemeCategory.HIGH_CONTRAST),
+    HIGH_CONTRAST_LIGHT("Alto Contraste Claro (Día)", 0xFF0057D9, ThemeCategory.HIGH_CONTRAST),
+    HIGH_CONTRAST_LIGHT_EMERALD("Alto Contraste Claro Esmeralda", 0xFF006B3C, ThemeCategory.HIGH_CONTRAST),
+    HIGH_CONTRAST_LIGHT_AMBER("Alto Contraste Claro Ámbar", 0xFFB45309, ThemeCategory.HIGH_CONTRAST)
 }
 
 enum class BulkBatchMediaType(val label: String) {

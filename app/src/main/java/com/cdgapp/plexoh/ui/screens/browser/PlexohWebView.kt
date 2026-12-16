@@ -42,6 +42,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.cdgapp.plexoh.data.diagnostics.DiagnosticLogger
 import com.cdgapp.plexoh.data.shield.DomainUtils
+import com.cdgapp.plexoh.data.sniffer.RealStreamSnifferEngine
 import com.cdgapp.plexoh.domain.contracts.ShieldFilterProvider
 import com.cdgapp.plexoh.domain.contracts.StreamSnifferEngine
 import com.cdgapp.plexoh.domain.model.BlockReason
@@ -61,6 +62,31 @@ internal class WebPageState {
     @Volatile var currentTitle: String? = null
     @Volatile var currentUserAgent: String? = null
     @Volatile var currentThumbnailUrl: String? = null
+    private val probedSegmentDirs = linkedSetOf<String>()
+
+    fun clearProbedSegmentDirs() {
+        synchronized(probedSegmentDirs) {
+            probedSegmentDirs.clear()
+        }
+    }
+
+    fun markSegmentDirOnce(url: String): Boolean {
+        val dirKey = runCatching {
+            val uri = java.net.URI(url)
+            val host = uri.host?.lowercase().orEmpty()
+            val dir = uri.rawPath.orEmpty().substringBeforeLast('/', "")
+            if (host.isBlank()) url.substringBefore('?') else "$host$dir"
+        }.getOrElse { url.substringBefore('?') }
+        synchronized(probedSegmentDirs) {
+            if (dirKey in probedSegmentDirs) return false
+            if (probedSegmentDirs.size >= 64) {
+                val oldest = probedSegmentDirs.firstOrNull()
+                if (oldest != null) probedSegmentDirs.remove(oldest)
+            }
+            probedSegmentDirs.add(dirKey)
+            return true
+        }
+    }
 }
 
 class PlexohJavascriptBridge internal constructor(
@@ -124,6 +150,7 @@ class PlexohJavascriptBridge internal constructor(
             pageState.currentUrl = newUrl
             pageState.currentHost = DomainUtils.extractHost(newUrl)
             pageState.currentThumbnailUrl = null
+            pageState.clearProbedSegmentDirs()
             onUrlChanged(newUrl)
             val lower = newUrl.lowercase()
             when {
@@ -187,6 +214,33 @@ class PlexohJavascriptBridge internal constructor(
             width = width.takeIf { it > 0 },
             height = height.takeIf { it > 0 },
             durationSeconds = durationSeconds.takeIf { it > 0L }
+        )
+    }
+
+    @JavascriptInterface
+    fun onJsMediaDetected(
+        url: String?,
+        mimeType: String?,
+        sourceKind: String?,
+        pageTitle: String?
+    ) {
+        val targetUrl = url?.trim()?.takeIf {
+            it.startsWith("http://", true) || it.startsWith("https://", true)
+        } ?: return
+        val pageUrl = pageState.currentUrl?.takeIf { it.startsWith("http", true) } ?: targetUrl
+        val headers = buildHeadersForUrl(targetUrl, pageUrl).toMutableMap()
+        runCatching { java.net.URI(pageUrl) }.getOrNull()?.let { uri ->
+            if (!uri.scheme.isNullOrBlank() && !uri.authority.isNullOrBlank()) {
+                headers.putIfAbsent("Origin", "${uri.scheme}://${uri.authority}")
+            }
+        }
+        headers[RealStreamSnifferEngine.INTERNAL_SOURCE_HEADER] =
+            sourceKind?.takeIf { it.isNotBlank() } ?: "js"
+        streamSnifferEngine.inspectNetworkRequest(
+            url = targetUrl,
+            mimeType = mimeType?.trim()?.takeIf { it.isNotBlank() },
+            headers = headers,
+            sourceTitle = pageTitle?.trim()?.takeIf { it.isNotBlank() } ?: pageState.currentTitle
         )
     }
 
@@ -633,6 +687,7 @@ fun PlexohWebView(
                             val safeUrl = url.orEmpty()
                             if (safeUrl != pageState.currentUrl) {
                                 pageState.currentThumbnailUrl = null
+                                pageState.clearProbedSegmentDirs()
                             }
                             pageState.currentUrl = safeUrl
                             pageState.currentHost = DomainUtils.extractHost(safeUrl)
@@ -720,6 +775,7 @@ fun PlexohWebView(
                                 buildCosmeticAdBlockScript(effectiveAds, cosmeticSelectors),
                                 null
                             )
+                            view?.evaluateJavascript(buildStreamSnifferInterceptorScript(), null)
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
@@ -774,6 +830,7 @@ fun PlexohWebView(
                             )
                             view?.evaluateJavascript(buildSpaObserverScript(), null)
                             view?.evaluateJavascript(buildSocialPostObserverScript(), null)
+                            view?.evaluateJavascript(buildStreamSnifferInterceptorScript(), null)
                             view?.evaluateJavascript(buildPassiveMediaObserverScript(), null)
                         }
 
@@ -1044,7 +1101,7 @@ fun PlexohWebView(
                             // 4. Pre-filter static assets & media segments before CookieManager IPC & Sniffer
                             val reqPath = request.url.encodedPath?.lowercase().orEmpty()
                             if (isStaticAssetPath(reqPath) ||
-                                isSnifferSkippedSegmentPath(reqPath) ||
+                                shouldSkipSnifferSegmentInWebView(reqUrl, reqPath, pageState) ||
                                 isLikelyUiImageAsset(reqUrl, reqPath) ||
                                 isSocialInternalCdn(reqUrl, pageState.currentUrl)
                             ) {
@@ -1394,6 +1451,33 @@ private fun isStaticAssetPath(path: String): Boolean =
 private fun isSnifferSkippedSegmentPath(path: String): Boolean =
     SNIFFER_SKIP_EXTENSIONS.any { ext -> path.endsWith(ext) }
 
+private fun shouldSkipSnifferSegmentInWebView(
+    url: String,
+    pathLower: String,
+    pageState: WebPageState
+): Boolean {
+    if (pathLower.endsWith(".vtt") ||
+        pathLower.endsWith(".srt") ||
+        pathLower.endsWith(".cmfv") ||
+        pathLower.endsWith(".cmfa")
+    ) {
+        return true
+    }
+    val fileName = pathLower.substringAfterLast('/')
+    val isInitMp4 = fileName.startsWith("init") && pathLower.endsWith(".mp4")
+    val isNumberedOrNamedTsSegment = pathLower.endsWith(".ts") &&
+        SNIFFER_TS_SEGMENT_NAME_REGEX.containsMatchIn(fileName)
+    if (pathLower.endsWith(".m4s") || isInitMp4 || isNumberedOrNamedTsSegment) {
+        return !pageState.markSegmentDirOnce(url)
+    }
+    return false
+}
+
+private val SNIFFER_TS_SEGMENT_NAME_REGEX = Regex(
+    """^(?:seg|segment|chunk|frag|fragment|part|init|\d+|.*[_-]\d+).*\.ts$""",
+    RegexOption.IGNORE_CASE
+)
+
 private fun isLikelyUiImageAsset(url: String, path: String): Boolean {
     val isImg = path.endsWith(".jpg") || path.endsWith(".jpeg") ||
         path.endsWith(".png") || path.endsWith(".webp") || path.endsWith(".avif")
@@ -1598,7 +1682,228 @@ internal fun buildDocumentStartShieldScript(
     )
     appendLine(buildVideoPlayAdBlockerScript(blockVideoAds))
     appendLine(buildCosmeticAdBlockScript(blockAds, cosmeticSelectors))
+    appendLine(buildStreamSnifferInterceptorScript())
 }
+
+internal fun buildStreamSnifferInterceptorScript(): String = """
+    (function() {
+        if (window.__plexohStreamSnifferInstalled) return;
+        window.__plexohStreamSnifferInstalled = true;
+
+        var reported = new Set();
+        var NON_MEDIA_EXT_RE = /\.(?:css|js|mjs|map|woff2?|ttf|otf|eot|svg|ico|vtt|srt|png|jpe?g|gif|webp|avif)(?:[?#]|$)/i;
+        var MEDIA_MIME_RE = /(?:mpegurl|dash\+xml|application\/ogg|video\/|audio\/|mp2t)/i;
+        var MEDIA_URL_RE = /\.(?:m3u8|mpd|mp4|webm|mkv|m4a|mp3|aac|flac|wav|ogg|oga|opus|ts|m4s)(?:[?#]|$)|(?:llhls\.m3u8|master\.m3u8|playlist\.m3u8|index\.m3u8|chunklist|manifest\(format=|[?&]format=(?:m3u8|mpd|hls)|\/manifest(?:\.xml)?(?:[?#]|$))/i;
+
+        function resolveAbs(rawUrl) {
+            if (!rawUrl || typeof rawUrl !== 'string') return null;
+            var trimmed = rawUrl.trim();
+            if (!trimmed || trimmed.indexOf('blob:') === 0 || trimmed.indexOf('data:') === 0) return null;
+            try {
+                var u = new URL(trimmed, window.location.href);
+                if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+                return u.href;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function shouldReport(absUrl, contentType) {
+            var ct = (contentType || '').toLowerCase();
+            if (ct && MEDIA_MIME_RE.test(ct)) return true;
+            if (NON_MEDIA_EXT_RE.test(absUrl)) return false;
+            return MEDIA_URL_RE.test(absUrl);
+        }
+
+        function notifyMedia(rawUrl, contentType, sourceKind) {
+            try {
+                if (!window.PlexohShieldBridge || !window.PlexohShieldBridge.onJsMediaDetected) return;
+                var abs = resolveAbs(rawUrl);
+                if (!abs) return;
+                var ct = (contentType || '').split(';')[0].trim().toLowerCase();
+                if (!shouldReport(abs, ct)) return;
+                var key = abs + '|' + ct;
+                if (reported.has(key)) return;
+                reported.add(key);
+                if (reported.size > 250) {
+                    var count = 0;
+                    for (var it = reported.values(), step = it.next(); !step.done && count < 80; step = it.next()) {
+                        reported.delete(step.value);
+                        count++;
+                    }
+                }
+                window.PlexohShieldBridge.onJsMediaDetected(
+                    abs,
+                    ct,
+                    sourceKind || 'js',
+                    document.title || ''
+                );
+            } catch (e) {}
+        }
+
+        function scanPerformanceResources() {
+            try {
+                if (!window.performance || typeof performance.getEntriesByType !== 'function') return;
+                var entries = performance.getEntriesByType('resource');
+                if (!entries || !entries.length) return;
+                var start = Math.max(0, entries.length - 60);
+                for (var i = start; i < entries.length; i++) {
+                    var entry = entries[i];
+                    if (entry && entry.name) {
+                        notifyMedia(entry.name, '', 'mse_perf');
+                    }
+                }
+            } catch (e) {}
+        }
+
+        function inspectMediaElement(el) {
+            try {
+                if (!el) return;
+                var direct = el.currentSrc || el.getAttribute('src') || '';
+                if (direct) {
+                    if (direct.indexOf('blob:') === 0) {
+                        scanPerformanceResources();
+                    } else {
+                        notifyMedia(direct, '', 'media_element');
+                    }
+                }
+                if (typeof el.querySelectorAll === 'function') {
+                    var sources = el.querySelectorAll('source');
+                    for (var i = 0; i < sources.length; i++) {
+                        var sUrl = sources[i].getAttribute('src') || sources[i].getAttribute('data-src') || '';
+                        var sType = sources[i].getAttribute('type') || '';
+                        if (sUrl) notifyMedia(sUrl, sType, 'media_source_tag');
+                    }
+                }
+            } catch (e) {}
+        }
+
+        try {
+            if (typeof window.fetch === 'function') {
+                var origFetch = window.fetch;
+                window.fetch = function(input, init) {
+                    var reqUrl = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
+                    notifyMedia(reqUrl, '', 'fetch_req');
+                    var p = origFetch.apply(this, arguments);
+                    if (p && typeof p.then === 'function') {
+                        return p.then(function(resp) {
+                            try {
+                                if (resp) {
+                                    var rUrl = resp.url || reqUrl;
+                                    var ct = (resp.headers && resp.headers.get) ? (resp.headers.get('content-type') || '') : '';
+                                    notifyMedia(rUrl, ct, 'fetch');
+                                }
+                            } catch (e) {}
+                            return resp;
+                        });
+                    }
+                    return p;
+                };
+            }
+        } catch (e) {}
+
+        try {
+            if (window.XMLHttpRequest && XMLHttpRequest.prototype) {
+                var origXhrOpen = XMLHttpRequest.prototype.open;
+                var origXhrSend = XMLHttpRequest.prototype.send;
+                XMLHttpRequest.prototype.open = function(method, url) {
+                    this.__plexohSniffUrl = url ? String(url) : '';
+                    return origXhrOpen.apply(this, arguments);
+                };
+                XMLHttpRequest.prototype.send = function() {
+                    var xhr = this;
+                    if (xhr.__plexohSniffUrl) {
+                        notifyMedia(xhr.__plexohSniffUrl, '', 'xhr_req');
+                    }
+                    if (!xhr.__plexohSniffBound) {
+                        xhr.__plexohSniffBound = true;
+                        xhr.addEventListener('readystatechange', function() {
+                            if (xhr.readyState >= 2) {
+                                var ct = '';
+                                try { ct = xhr.getResponseHeader('content-type') || ''; } catch (e) {}
+                                notifyMedia(xhr.responseURL || xhr.__plexohSniffUrl || '', ct, 'xhr');
+                            }
+                        });
+                    }
+                    return origXhrSend.apply(this, arguments);
+                };
+            }
+        } catch (e) {}
+
+        try {
+            if (window.MediaSource && MediaSource.prototype && MediaSource.prototype.addSourceBuffer) {
+                var origAddSb = MediaSource.prototype.addSourceBuffer;
+                MediaSource.prototype.addSourceBuffer = function() {
+                    scanPerformanceResources();
+                    setTimeout(scanPerformanceResources, 350);
+                    return origAddSb.apply(this, arguments);
+                };
+            }
+            if (window.SourceBuffer && SourceBuffer.prototype && SourceBuffer.prototype.appendBuffer) {
+                var origAppend = SourceBuffer.prototype.appendBuffer;
+                var lastMseSweep = 0;
+                SourceBuffer.prototype.appendBuffer = function() {
+                    var now = Date.now();
+                    if (now - lastMseSweep > 1500) {
+                        lastMseSweep = now;
+                        scanPerformanceResources();
+                    }
+                    return origAppend.apply(this, arguments);
+                };
+            }
+        } catch (e) {}
+
+        try {
+            if (window.HTMLMediaElement && HTMLMediaElement.prototype) {
+                var desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+                if (desc && desc.set && desc.configurable !== false) {
+                    Object.defineProperty(HTMLMediaElement.prototype, 'src', {
+                        configurable: true,
+                        enumerable: desc.enumerable,
+                        get: desc.get,
+                        set: function(val) {
+                            var s = val ? String(val) : '';
+                            if (s.indexOf('blob:') === 0) {
+                                setTimeout(scanPerformanceResources, 150);
+                            } else if (s) {
+                                notifyMedia(s, '', 'media_src_prop');
+                            }
+                            return desc.set.call(this, val);
+                        }
+                    });
+                }
+                var origSetAttr = Element.prototype.setAttribute;
+                Element.prototype.setAttribute = function(name, val) {
+                    if (name && String(name).toLowerCase() === 'src' &&
+                        (this.tagName === 'VIDEO' || this.tagName === 'AUDIO' || this.tagName === 'SOURCE')) {
+                        var s = val ? String(val) : '';
+                        if (s.indexOf('blob:') === 0) {
+                            setTimeout(scanPerformanceResources, 150);
+                        } else if (s) {
+                            notifyMedia(s, this.getAttribute ? (this.getAttribute('type') || '') : '', 'media_attr');
+                        }
+                    }
+                    return origSetAttr.apply(this, arguments);
+                };
+            }
+            document.addEventListener('loadstart', function(ev) {
+                if (ev && ev.target && (ev.target.tagName === 'VIDEO' || ev.target.tagName === 'AUDIO')) {
+                    inspectMediaElement(ev.target);
+                }
+            }, true);
+            document.addEventListener('loadedmetadata', function(ev) {
+                if (ev && ev.target && (ev.target.tagName === 'VIDEO' || ev.target.tagName === 'AUDIO')) {
+                    inspectMediaElement(ev.target);
+                }
+            }, true);
+            document.addEventListener('play', function(ev) {
+                if (ev && ev.target && (ev.target.tagName === 'VIDEO' || ev.target.tagName === 'AUDIO')) {
+                    inspectMediaElement(ev.target);
+                }
+            }, true);
+        } catch (e) {}
+    })();
+""".trimIndent()
 
 internal fun buildFlagSyncScript(
     blockAds: Boolean = true,

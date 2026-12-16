@@ -136,6 +136,42 @@ private fun paletteForAccent(accent: ThemeAccentOption): PlexohColorPalette {
             accent = accentColor,
             onAccent = onAccent
         )
+        ThemeAccentOption.OCEAN_TEAL -> darkTintedPalette(
+            bg = Color(0xFF091416),
+            card = Color(0xFF112225),
+            elevated = Color(0xFF183034),
+            border = Color(0xFF224449),
+            accent = accentColor,
+            onAccent = onAccent,
+            secondaryViolet = Color(0xFF40C4FF)
+        )
+        ThemeAccentOption.CORAL_BLAZE -> darkTintedPalette(
+            bg = Color(0xFF170E0F),
+            card = Color(0xFF231618),
+            elevated = Color(0xFF301E20),
+            border = Color(0xFF452B2E),
+            accent = accentColor,
+            onAccent = Color(0xFF1F0606),
+            secondaryViolet = Color(0xFFFFB74D)
+        )
+        ThemeAccentOption.ROYAL_SAPPHIRE -> darkTintedPalette(
+            bg = Color(0xFF0B101C),
+            card = Color(0xFF131C30),
+            elevated = Color(0xFF1B2742),
+            border = Color(0xFF283A61),
+            accent = accentColor,
+            onAccent = Color(0xFFF6F9FF),
+            secondaryViolet = Color(0xFF64DFDF)
+        )
+        ThemeAccentOption.GOLD_CHAMPAGNE -> darkTintedPalette(
+            bg = Color(0xFF14120E),
+            card = Color(0xFF201D17),
+            elevated = Color(0xFF2B271F),
+            border = Color(0xFF3F392E),
+            accent = accentColor,
+            onAccent = Color(0xFF1A1408),
+            secondaryViolet = Color(0xFFA5B4FC)
+        )
 
         // --- Variantes de Modo Oscuro Vibrante ---
         ThemeAccentOption.DARK_ICE_CYAN -> darkTintedPalette(
@@ -200,6 +236,42 @@ private fun paletteForAccent(accent: ThemeAccentOption): PlexohColorPalette {
             accent = accentColor,
             onAccent = Color(0xFFF6F4FF),
             secondaryViolet = Color(0xFFE040FB)
+        )
+        ThemeAccentOption.DARK_NEON_MAGENTA -> darkTintedPalette(
+            bg = Color(0xFF120814),
+            card = Color(0xFF1E0F22),
+            elevated = Color(0xFF2B1631),
+            border = Color(0xFF492354),
+            accent = accentColor,
+            onAccent = Color(0xFF21001D),
+            secondaryViolet = Color(0xFF00E5FF)
+        )
+        ThemeAccentOption.DARK_AQUA_MINT -> darkTintedPalette(
+            bg = Color(0xFF06120E),
+            card = Color(0xFF0D211A),
+            elevated = Color(0xFF143026),
+            border = Color(0xFF214D3D),
+            accent = accentColor,
+            onAccent = Color(0xFF021A10),
+            secondaryViolet = Color(0xFF18FFFF)
+        )
+        ThemeAccentOption.DARK_ULTRA_VIOLET -> darkTintedPalette(
+            bg = Color(0xFF0E0817),
+            card = Color(0xFF180F28),
+            elevated = Color(0xFF23163B),
+            border = Color(0xFF3B2466),
+            accent = accentColor,
+            onAccent = Color(0xFFF8F4FF),
+            secondaryViolet = Color(0xFFFF6EC7)
+        )
+        ThemeAccentOption.DARK_AURORA_SKY -> darkTintedPalette(
+            bg = Color(0xFF071019),
+            card = Color(0xFF0E1D2C),
+            elevated = Color(0xFF152B40),
+            border = Color(0xFF224566),
+            accent = accentColor,
+            onAccent = Color(0xFF031824),
+            secondaryViolet = Color(0xFF34D399)
         )
 
         // --- Estilos Futuristas / Cyberpunk / Neón ---
@@ -269,6 +341,50 @@ private fun paletteForAccent(accent: ThemeAccentOption): PlexohColorPalette {
             textSecondary = Color(0xFFC49792),
             secondaryViolet = Color(0xFFFFAB40)
         )
+        ThemeAccentOption.CYBER_HOLOGRAM -> darkTintedPalette(
+            bg = Color(0xFF050C12),
+            card = Color(0xFF0B1824),
+            elevated = Color(0xFF122638),
+            border = Color(0xFF1C4761),
+            accent = accentColor,
+            onAccent = Color(0xFF001C18),
+            textPrimary = Color(0xFFEBFFF9),
+            textSecondary = Color(0xFF8AD1C7),
+            secondaryViolet = Color(0xFFFF4DFF)
+        )
+        ThemeAccentOption.CYBER_HYPER_GOLD -> darkTintedPalette(
+            bg = Color(0xFF0A0904),
+            card = Color(0xFF151309),
+            elevated = Color(0xFF221E0E),
+            border = Color(0xFF4A411A),
+            accent = accentColor,
+            onAccent = Color(0xFF1A1700),
+            textPrimary = Color(0xFFFFFDE8),
+            textSecondary = Color(0xFFD4C98A),
+            secondaryViolet = Color(0xFF00F0FF)
+        )
+        ThemeAccentOption.CYBER_CRIMSON_GRID -> darkTintedPalette(
+            bg = Color(0xFF0C0508),
+            card = Color(0xFF180A10),
+            elevated = Color(0xFF261019),
+            border = Color(0xFF541F35),
+            accent = accentColor,
+            onAccent = Color(0xFFFFF5F7),
+            textPrimary = Color(0xFFFFF0F4),
+            textSecondary = Color(0xFFCC8E9E),
+            secondaryViolet = Color(0xFF00E5FF)
+        )
+        ThemeAccentOption.CYBER_QUANTUM_BLUE -> darkTintedPalette(
+            bg = Color(0xFF040712),
+            card = Color(0xFF091026),
+            elevated = Color(0xFF101B3D),
+            border = Color(0xFF1D3775),
+            accent = accentColor,
+            onAccent = Color(0xFFF5F8FF),
+            textPrimary = Color(0xFFEDF4FF),
+            textSecondary = Color(0xFF8FAEE8),
+            secondaryViolet = Color(0xFF00F5FF)
+        )
 
         // --- Modos de Alto Contraste ---
         ThemeAccentOption.HIGH_CONTRAST_OLED_CYAN -> darkTintedPalette(
@@ -304,6 +420,28 @@ private fun paletteForAccent(accent: ThemeAccentOption): PlexohColorPalette {
             textSecondary = Color(0xFFEDE4C7),
             secondaryViolet = Color(0xFFFFFFFF)
         )
+        ThemeAccentOption.HIGH_CONTRAST_OLED_MAGENTA -> darkTintedPalette(
+            bg = Color(0xFF000000),
+            card = Color(0xFF100612),
+            elevated = Color(0xFF1D0C21),
+            border = Color(0xFFFF7AFF),
+            accent = accentColor,
+            onAccent = Color(0xFF000000),
+            textPrimary = Color(0xFFFFFFFF),
+            textSecondary = Color(0xFFF2D6F5),
+            secondaryViolet = Color(0xFF00F5FF)
+        )
+        ThemeAccentOption.HIGH_CONTRAST_OLED_WHITE -> darkTintedPalette(
+            bg = Color(0xFF000000),
+            card = Color(0xFF0A0A0A),
+            elevated = Color(0xFF141414),
+            border = Color(0xFFE0E0E0),
+            accent = accentColor,
+            onAccent = Color(0xFF000000),
+            textPrimary = Color(0xFFFFFFFF),
+            textSecondary = Color(0xFFD6D6D6),
+            secondaryViolet = Color(0xFF80D8FF)
+        )
         ThemeAccentOption.HIGH_CONTRAST_LIGHT -> PlexohColorPalette(
             background = Color(0xFFF3F6FA),
             surfaceCard = Color(0xFFFFFFFF),
@@ -320,6 +458,40 @@ private fun paletteForAccent(accent: ThemeAccentOption): PlexohColorPalette {
             onError = Color(0xFFFFFFFF),
             cyberViolet = Color(0xFF6D28D9),
             cyberVioletContainer = Color(0x1F6D28D9)
+        )
+        ThemeAccentOption.HIGH_CONTRAST_LIGHT_EMERALD -> PlexohColorPalette(
+            background = Color(0xFFF4FBF7),
+            surfaceCard = Color(0xFFFFFFFF),
+            surfaceElevated = Color(0xFFE3F2EA),
+            borderSubtle = Color(0xFF476959),
+            accent = Color(0xFF006B3C),
+            accentContainer = Color(0xFF006B3C).copy(alpha = 0.14f),
+            onAccent = Color(0xFFFFFFFF),
+            textPrimary = Color(0xFF0A1F14),
+            textSecondary = Color(0xFF2D4A3B),
+            success = Color(0xFF0B7A3B),
+            warning = Color(0xFFB45309),
+            error = Color(0xFF8F0000),
+            onError = Color(0xFFFFFFFF),
+            cyberViolet = Color(0xFF0F766E),
+            cyberVioletContainer = Color(0x1F0F766E)
+        )
+        ThemeAccentOption.HIGH_CONTRAST_LIGHT_AMBER -> PlexohColorPalette(
+            background = Color(0xFFFBF8F3),
+            surfaceCard = Color(0xFFFFFFFF),
+            surfaceElevated = Color(0xFFF3ECE1),
+            borderSubtle = Color(0xFF78614A),
+            accent = Color(0xFFB45309),
+            accentContainer = Color(0xFFB45309).copy(alpha = 0.14f),
+            onAccent = Color(0xFFFFFFFF),
+            textPrimary = Color(0xFF1C1208),
+            textSecondary = Color(0xFF4E3B2B),
+            success = Color(0xFF0B7A3B),
+            warning = Color(0xFF9A3412),
+            error = Color(0xFF8F0000),
+            onError = Color(0xFFFFFFFF),
+            cyberViolet = Color(0xFF7C2D12),
+            cyberVioletContainer = Color(0x1F7C2D12)
         )
     }
 }

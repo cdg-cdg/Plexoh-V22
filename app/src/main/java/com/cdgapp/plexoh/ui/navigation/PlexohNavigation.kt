@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material3.Badge
@@ -87,6 +89,7 @@ import com.cdgapp.plexoh.ui.components.FullMusicPlayerSheet
 import com.cdgapp.plexoh.ui.components.LibraryUpdatesPromptDialog
 import com.cdgapp.plexoh.ui.components.MusicMiniPlayerBar
 import com.cdgapp.plexoh.ui.components.PlexohVideoPlayerOverlay
+import com.cdgapp.plexoh.ui.components.QuickThemePickerSheet
 import com.cdgapp.plexoh.ui.components.YouTubeHubMiniBar
 import com.cdgapp.plexoh.ui.screens.browser.BrowserScreen
 import com.cdgapp.plexoh.ui.screens.bulk.BulkDownloadScreen
@@ -202,6 +205,7 @@ fun PlexohApp(shellViewModel: AppShellViewModel = hiltViewModel()) {
     var pendingLibraryTab by remember { mutableStateOf(LibraryFilterTab.ALL) }
     var pendingBrowserQuery by remember { mutableStateOf<String?>(null) }
     var showFullMusicPlayer by remember { mutableStateOf(false) }
+    var showQuickThemePicker by remember { mutableStateOf(false) }
     var isBrowserFullscreen by remember { mutableStateOf(false) }
 
     LaunchedEffect(currentRoute) {
@@ -347,6 +351,31 @@ fun PlexohApp(shellViewModel: AppShellViewModel = hiltViewModel()) {
                                             )
                                         )
                                     }
+                                    Spacer(modifier = Modifier.weight(1f))
+                                    NavigationRailItem(
+                                        selected = showQuickThemePicker,
+                                        onClick = { showQuickThemePicker = true },
+                                        modifier = Modifier.testTag("nav_rail_themes"),
+                                        icon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Palette,
+                                                contentDescription = "Temas"
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = "Temas",
+                                                fontWeight = if (showQuickThemePicker) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        },
+                                        colors = NavigationRailItemDefaults.colors(
+                                            selectedIconColor = PlexohColors.ElectricCyan,
+                                            selectedTextColor = PlexohColors.ElectricCyan,
+                                            indicatorColor = PlexohColors.ElectricCyanContainer,
+                                            unselectedIconColor = PlexohColors.TextSecondary,
+                                            unselectedTextColor = PlexohColors.TextSecondary
+                                        )
+                                    )
                                 }
                                 Scaffold(
                                     modifier = Modifier.weight(1f),
@@ -548,6 +577,14 @@ fun PlexohApp(shellViewModel: AppShellViewModel = hiltViewModel()) {
                                         snackbarHostState.showSnackbar("Descargando ${track.title} en ${format.label}")
                                     }
                                 }
+                            )
+                        }
+
+                        if (showQuickThemePicker) {
+                            QuickThemePickerSheet(
+                                selectedAccent = settings.themeAccent,
+                                onSelectAccent = shellViewModel.preferences::setThemeAccent,
+                                onDismiss = { showQuickThemePicker = false }
                             )
                         }
                     }

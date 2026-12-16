@@ -75,6 +75,7 @@ class RealStreamSnifferEngine @Inject constructor(
     private val _detectedStreams = MutableStateFlow<List<DetectedStream>>(emptyList())
     override val detectedStreams: StateFlow<List<DetectedStream>> = _detectedStreams.asStateFlow()
     private val knownHlsVariantUrls = ConcurrentHashMap.newKeySet<String>()
+    private val probedSegmentDirs = ConcurrentHashMap.newKeySet<String>()
     private val pageThumbnailsByUrl = ConcurrentHashMap<String, String>()
 
     private val resolutionRegex =
@@ -90,14 +91,31 @@ class RealStreamSnifferEngine @Inject constructor(
     ): DetectedStream? {
         val streamUrl = stripTrackingAndRangeParams(url)
         val dedupeKey = normalizeUrl(url)
-        if (streamUrl.isBlank() || dedupeKey in knownHlsVariantUrls ||
-            isFilteredSegment(streamUrl, mimeType)
-        ) {
+        if (streamUrl.isBlank() || dedupeKey in knownHlsVariantUrls) {
+            return null
+        }
+
+        val pageHost = headers["Referer"]?.let { DomainUtils.extractHost(it) }
+        val isFilteredSeg = isFilteredSegment(streamUrl, mimeType, headers)
+        if (isFilteredSeg) {
+            if (headers.isNotEmpty() && isAdaptiveSegmentCandidate(streamUrl, mimeType)) {
+                val blocked = shieldFilterProvider.evaluateRequest(
+                    url = streamUrl,
+                    pageHost = pageHost,
+                    isThirdParty = true
+                ).shouldBlock
+                if (!blocked) {
+                    tryAssociateSegmentWithManifestAsync(
+                        segmentUrl = streamUrl,
+                        headers = sanitizeInternalHeaders(headers),
+                        sourceTitle = sourceTitle
+                    )
+                }
+            }
             return null
         }
 
         // INTEGRACIÓN SHIELD: No procesar si el escudo lo bloquea
-        val pageHost = headers["Referer"]?.let { DomainUtils.extractHost(it) }
         val evaluation = shieldFilterProvider.evaluateRequest(
             url = streamUrl,
             pageHost = pageHost,
@@ -107,9 +125,12 @@ class RealStreamSnifferEngine @Inject constructor(
             return null
         }
 
-        val contentTypeHeader = headers["Content-Type"] ?: headers["content-type"]
+        val cleanHeaders = sanitizeInternalHeaders(headers)
+        val contentTypeHeader = cleanHeaders["Content-Type"] ?: cleanHeaders["content-type"]
         val effectiveMime = contentTypeHeader ?: mimeType
-        val protocol = detectProtocol(streamUrl, effectiveMime) ?: return null
+        val protocol = detectProtocol(streamUrl, effectiveMime)
+            ?: detectProtocolAdditive(streamUrl, effectiveMime, headers)
+            ?: return null
         if (protocol == StreamProtocol.IMAGE && isNoiseImageAsset(streamUrl)) {
             return null
         }
@@ -140,7 +161,7 @@ class RealStreamSnifferEngine @Inject constructor(
             ?: cleanFileName
             ?: "Flujo ${protocol.displayBadge}"
 
-        val refererThumb = findCachedPageThumbnail(headers)
+        val refererThumb = findCachedPageThumbnail(cleanHeaders)
         val stream = DetectedStream(
             id = stableId(dedupeKey),
             url = streamUrl,
@@ -149,7 +170,7 @@ class RealStreamSnifferEngine @Inject constructor(
             mimeType = effectiveMime,
             resolutionHint = resolution,
             availableHeights = initialHeights,
-            headers = headers,
+            headers = cleanHeaders,
             isAudioOnly = isAudio,
             isMetaSocial = metaPage,
             thumbnailUrl = if (protocol == StreamProtocol.IMAGE) streamUrl else refererThumb,
@@ -171,8 +192,22 @@ class RealStreamSnifferEngine @Inject constructor(
 
         var added = false
         _detectedStreams.update { current ->
-            if (current.any { normalizeUrl(it.url) == dedupeKey }) {
-                current
+            val existingIdx = current.indexOfFirst { normalizeUrl(it.url) == dedupeKey }
+            if (existingIdx >= 0) {
+                val existing = current[existingIdx]
+                val mergedHeaders = if (cleanHeaders.isEmpty()) existing.headers else (cleanHeaders + existing.headers)
+                val mergedMime = existing.mimeType?.takeIf { it.isNotBlank() } ?: effectiveMime
+                if (mergedHeaders == existing.headers && mergedMime == existing.mimeType) {
+                    current
+                } else {
+                    current.mapIndexed { idx, item ->
+                        if (idx == existingIdx) {
+                            item.copy(headers = mergedHeaders, mimeType = mergedMime)
+                        } else {
+                            item
+                        }
+                    }
+                }
             } else {
                 added = true
                 val next = (listOf(stream) + current).take(MAX_DETECTED_STREAMS)
@@ -183,7 +218,7 @@ class RealStreamSnifferEngine @Inject constructor(
         if (added && (protocol == StreamProtocol.HLS || protocol == StreamProtocol.DASH) &&
             streamUrl.startsWith("http", ignoreCase = true)
         ) {
-            inspectManifestResolutionsAsync(stream.id, streamUrl, headers, protocol)
+            inspectManifestResolutionsAsync(stream.id, streamUrl, cleanHeaders, protocol)
         }
 
         return _detectedStreams.value.firstOrNull { normalizeUrl(it.url) == dedupeKey } ?: stream
@@ -214,14 +249,17 @@ class RealStreamSnifferEngine @Inject constructor(
             return null
         }
 
+        val cleanHeaders = sanitizeInternalHeaders(headers)
         val kindUpper = mediaKind.uppercase()
         val protocol = when {
             kindUpper == "IMAGE" -> StreamProtocol.IMAGE
-            else -> detectProtocol(streamUrl, mimeType) ?: when (kindUpper) {
-                "VIDEO" -> StreamProtocol.MP4
-                "AUDIO" -> StreamProtocol.M4A
-                else -> return null
-            }
+            else -> detectProtocol(streamUrl, mimeType)
+                ?: detectProtocolAdditive(streamUrl, mimeType, headers)
+                ?: when (kindUpper) {
+                    "VIDEO" -> StreamProtocol.MP4
+                    "AUDIO" -> StreamProtocol.M4A
+                    else -> return null
+                }
         }
         if (protocol == StreamProtocol.IMAGE) {
             if (isNoiseImageAsset(streamUrl)) return null
@@ -310,9 +348,9 @@ class RealStreamSnifferEngine @Inject constructor(
                     mimeType = mimeType,
                     resolutionHint = resolutionText,
                     availableHeights = heights,
-                    headers = headers,
+                    headers = cleanHeaders,
                     isAudioOnly = isAudio,
-                    isMetaSocial = isMetaPage(headers),
+                    isMetaSocial = isMetaPage(cleanHeaders),
                     thumbnailUrl = cleanThumb,
                     imageWidth = cleanW,
                     imageHeight = cleanH,
@@ -527,6 +565,7 @@ class RealStreamSnifferEngine @Inject constructor(
 
     override fun clearDetectedStreams(preserveYouTubeShorts: Boolean) {
         knownHlsVariantUrls.clear()
+        probedSegmentDirs.clear()
         _detectedStreams.update { current ->
             if (preserveYouTubeShorts) current.filter { it.isYouTubeShort } else emptyList()
         }
@@ -541,6 +580,9 @@ class RealStreamSnifferEngine @Inject constructor(
         if (!inFlightManifestUrls.add(manifestUrl)) return
         inspectScope.launch {
             try {
+                var effectiveProtocol = protocol
+                val isAmbiguousManifest = protocol == StreamProtocol.DASH &&
+                    !manifestUrl.contains(".mpd", ignoreCase = true)
                 val result = manifestSemaphore.withPermit {
                     runCatching {
                         val reqBuilder = Request.Builder().url(manifestUrl)
@@ -552,7 +594,15 @@ class RealStreamSnifferEngine @Inject constructor(
                         manifestClient.newCall(reqBuilder.build()).execute().use { resp ->
                             check(resp.isSuccessful) { "Respuesta HTTP ${resp.code} al leer el manifiesto" }
                             val body = readBodyBounded(resp.body, 131_072)
-                            if (protocol == StreamProtocol.HLS) {
+                            val trimmedLower = body.trimStart().lowercase()
+                            if (trimmedLower.startsWith("#extm3u")) {
+                                effectiveProtocol = StreamProtocol.HLS
+                            } else if (isAmbiguousManifest &&
+                                !trimmedLower.contains("<mpd")
+                            ) {
+                                return@use null
+                            }
+                            if (effectiveProtocol == StreamProtocol.HLS) {
                                 val parsed = parseHlsManifest(body, manifestUrl).also { manifest ->
                                     rememberHlsVariants(manifest.variants)
                                 }
@@ -573,7 +623,7 @@ class RealStreamSnifferEngine @Inject constructor(
                             } else {
                                 val (durationSec, estimatedBytes) = StreamManifestEstimator.estimateDashMetadata(body)
                                 ManifestInfo(
-                                    heights = extractManifestHeights(body, protocol),
+                                    heights = extractManifestHeights(body, effectiveProtocol),
                                     durationSeconds = durationSec,
                                     estimatedBytes = estimatedBytes
                                 )
@@ -582,8 +632,19 @@ class RealStreamSnifferEngine @Inject constructor(
                     }
                 }
                 val manifest = result.getOrElse { error ->
-                    DiagnosticLogger.record("MediaSniffer/Manifest", "No se pudo analizar $protocol", error)
+                    DiagnosticLogger.record("MediaSniffer/Manifest", "No se pudo analizar $effectiveProtocol", error)
                     return@launch
+                }
+                if (manifest == null) {
+                    _detectedStreams.update { list -> list.filterNot { it.id == streamId } }
+                    return@launch
+                }
+                if (effectiveProtocol != protocol) {
+                    _detectedStreams.update { list ->
+                        list.map { item ->
+                            if (item.id == streamId) item.copy(protocol = effectiveProtocol) else item
+                        }
+                    }
                 }
 
             val heights = manifest.heights.distinct()
@@ -592,8 +653,8 @@ class RealStreamSnifferEngine @Inject constructor(
             val refererThumb = findCachedPageThumbnail(headers)
             val resolvedManifestThumb = manifest.manifestThumbnailUrl ?: refererThumb
 
-            val isMetaAudio = protocol == StreamProtocol.HLS && isMetaPage(headers) && isAudioOnlyMetaHls(manifest)
-            val isGenericHlsAudio = protocol == StreamProtocol.HLS &&
+            val isMetaAudio = effectiveProtocol == StreamProtocol.HLS && isMetaPage(headers) && isAudioOnlyMetaHls(manifest)
+            val isGenericHlsAudio = effectiveProtocol == StreamProtocol.HLS &&
                 !manifest.hasResolution &&
                 !manifest.hasVideoCodec &&
                 manifest.manifestThumbnailUrl == null &&
@@ -641,7 +702,7 @@ class RealStreamSnifferEngine @Inject constructor(
                         }
                     }
                 }
-            } else if (protocol == StreamProtocol.HLS &&
+            } else if (effectiveProtocol == StreamProtocol.HLS &&
                 (manifest.hasResolution || manifest.hasVideoCodec || manifest.manifestThumbnailUrl != null)
             ) {
                 _detectedStreams.update { streams ->
@@ -659,7 +720,7 @@ class RealStreamSnifferEngine @Inject constructor(
                         } else item
                     }
                 }
-            } else if (protocol == StreamProtocol.HLS && isMetaPage(headers)) {
+            } else if (effectiveProtocol == StreamProtocol.HLS && isMetaPage(headers)) {
                 _detectedStreams.update { streams ->
                     streams.map { item ->
                         if (item.id == streamId) {
@@ -888,10 +949,12 @@ class RealStreamSnifferEngine @Inject constructor(
             StreamProtocol.M4A,
             StreamProtocol.AAC,
             StreamProtocol.FLAC,
-            StreamProtocol.WAV
+            StreamProtocol.WAV,
+            StreamProtocol.OGG
         ) ||
             url.contains("/m78/", ignoreCase = true) ||
-            mimeType?.startsWith("audio/", ignoreCase = true) == true
+            mimeType?.startsWith("audio/", ignoreCase = true) == true ||
+            mimeType?.contains("application/ogg", ignoreCase = true) == true
 
     private fun pairMetaTracks(streams: List<DetectedStream>): List<DetectedStream> {
         val metaTracks = streams.filter { it.isMetaSocial && metaPairKey(it.url) != null }
@@ -920,13 +983,15 @@ class RealStreamSnifferEngine @Inject constructor(
     private fun stableId(value: String): String =
         UUID.nameUUIDFromBytes(value.toByteArray(Charsets.UTF_8)).toString()
 
-    internal fun isFilteredSegment(url: String, mimeType: String?): Boolean {
+    internal fun isFilteredSegment(
+        url: String,
+        mimeType: String?,
+        headers: Map<String, String> = emptyMap()
+    ): Boolean {
         val cleanPath = url.substringBefore('?').substringBefore('#').lowercase()
         val mime = mimeType?.lowercase().orEmpty()
 
-        if (cleanPath.endsWith(".ts") || cleanPath.endsWith(".m4s") || cleanPath.endsWith(".cmfv") ||
-            cleanPath.endsWith(".cmfa") || mime.contains("mp2t")
-        ) {
+        if (cleanPath.endsWith(".m4s") || cleanPath.endsWith(".cmfv") || cleanPath.endsWith(".cmfa")) {
             return true
         }
         val fileName = cleanPath.substringAfterLast('/')
@@ -935,8 +1000,133 @@ class RealStreamSnifferEngine @Inject constructor(
         ) {
             return true
         }
+        if (cleanPath.endsWith(".ts") || mime.contains("mp2t")) {
+            if (TS_NUMBERED_SEGMENT_REGEX.containsMatchIn(fileName)) {
+                return true
+            }
+            val host = DomainUtils.extractHost(url)
+            val referer = headers.entries.firstOrNull { it.key.equals("Referer", ignoreCase = true) }?.value
+            val hasParentHlsManifest = _detectedStreams.value.any { existing ->
+                existing.protocol == StreamProtocol.HLS && (
+                    (host != null && DomainUtils.extractHost(existing.url) == host) ||
+                        (!referer.isNullOrBlank() && existing.headers["Referer"] == referer)
+                    )
+            }
+            if (hasParentHlsManifest) {
+                return true
+            }
+        }
         return false
     }
+
+    private fun isAdaptiveSegmentCandidate(url: String, mimeType: String?): Boolean {
+        val cleanPath = url.substringBefore('?').substringBefore('#').lowercase()
+        val fileName = cleanPath.substringAfterLast('/')
+        val mime = mimeType?.lowercase().orEmpty()
+        return cleanPath.endsWith(".m4s") ||
+            cleanPath.endsWith(".cmfv") ||
+            cleanPath.endsWith(".cmfa") ||
+            (fileName.startsWith("init") && (cleanPath.endsWith(".mp4") || cleanPath.endsWith(".m4s") || cleanPath.endsWith(".m4a"))) ||
+            ((cleanPath.endsWith(".ts") || mime.contains("mp2t")) && isFilteredSegment(url, mimeType))
+    }
+
+    private fun tryAssociateSegmentWithManifestAsync(
+        segmentUrl: String,
+        headers: Map<String, String>,
+        sourceTitle: String?
+    ) {
+        val uri = runCatching { URI(segmentUrl) }.getOrNull() ?: return
+        val host = uri.host?.lowercase() ?: return
+        val rawPath = uri.rawPath ?: return
+        val dirPath = rawPath.substringBeforeLast('/', "")
+        val dirKey = "$host$dirPath"
+
+        // If a manifest is already known on this host/directory, skip probing.
+        val alreadyHasManifest = _detectedStreams.value.any { existing ->
+            (existing.protocol == StreamProtocol.HLS || existing.protocol == StreamProtocol.DASH) &&
+                DomainUtils.extractHost(existing.url)?.lowercase() == host
+        }
+        if (alreadyHasManifest || !probedSegmentDirs.add(dirKey)) return
+        if (probedSegmentDirs.size > MAX_PROBED_SEGMENT_DIRS) {
+            probedSegmentDirs.clear()
+            probedSegmentDirs.add(dirKey)
+        }
+
+        val candidates = buildSiblingManifestCandidates(uri, dirPath)
+        if (candidates.isEmpty()) return
+
+        inspectScope.launch {
+            for (candidateUrl in candidates) {
+                val matchedProtocol = probeManifestCandidate(candidateUrl, headers) ?: continue
+                val mime = if (matchedProtocol == StreamProtocol.DASH) {
+                    "application/dash+xml"
+                } else {
+                    "application/vnd.apple.mpegurl"
+                }
+                inspectNetworkRequest(
+                    url = candidateUrl,
+                    mimeType = mime,
+                    headers = headers,
+                    sourceTitle = sourceTitle
+                )
+                break
+            }
+        }
+    }
+
+    private fun buildSiblingManifestCandidates(uri: URI, dirPath: String): List<String> {
+        val scheme = uri.scheme ?: return emptyList()
+        val authority = uri.rawAuthority ?: return emptyList()
+        val origin = "$scheme://$authority"
+        val cleanDir = dirPath.trimEnd('/')
+        val parentDir = cleanDir.substringBeforeLast('/', "")
+        val baseDirs = listOfNotNull(
+            cleanDir.takeIf { it.isNotEmpty() },
+            parentDir.takeIf { it.isNotEmpty() && it != cleanDir }
+        ).ifEmpty { listOf("") }
+        val fileNames = listOf(
+            "manifest.mpd",
+            "stream.mpd",
+            "master.m3u8",
+            "playlist.m3u8",
+            "index.m3u8"
+        )
+        return buildList {
+            for (dir in baseDirs) {
+                for (name in fileNames) {
+                    val path = if (dir.isEmpty()) "/$name" else "$dir/$name"
+                    add("$origin$path")
+                }
+            }
+        }.distinct().take(8)
+    }
+
+    private fun probeManifestCandidate(candidateUrl: String, headers: Map<String, String>): StreamProtocol? =
+        runCatching {
+            val reqBuilder = Request.Builder().url(candidateUrl)
+            headers.forEach { (k, v) ->
+                if (!isUnsafeManifestHeader(k)) {
+                    reqBuilder.header(k, v)
+                }
+            }
+            manifestClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val ct = resp.header("Content-Type")?.lowercase().orEmpty()
+                val snippet = readBodyBounded(resp.body, 2048).trimStart().lowercase()
+                when {
+                    ct.contains("mpegurl") || snippet.startsWith("#extm3u") -> StreamProtocol.HLS
+                    ct.contains("dash+xml") || snippet.startsWith("<mpd") || snippet.contains("<mpd ") -> StreamProtocol.DASH
+                    else -> null
+                }
+            }
+        }.getOrNull()
+
+    private fun sanitizeInternalHeaders(headers: Map<String, String>): Map<String, String> =
+        if (headers.containsKey(INTERNAL_SOURCE_HEADER)) {
+            headers.filterKeys { it != INTERNAL_SOURCE_HEADER }
+        } else {
+            headers
+        }
 
     private fun detectProtocol(url: String, mimeType: String?): StreamProtocol? {
         val cleanPath = url.substringBefore('?').substringBefore('#').lowercase()
@@ -966,6 +1156,91 @@ class RealStreamSnifferEngine @Inject constructor(
             cleanPath.endsWith(".jpg") || cleanPath.endsWith(".jpeg") ||
                 cleanPath.endsWith(".png") || cleanPath.endsWith(".webp") ||
                 cleanPath.endsWith(".avif") || mime.startsWith("image/") -> StreamProtocol.IMAGE
+            else -> null
+        }
+    }
+
+    private fun detectProtocolAdditive(
+        url: String,
+        mimeType: String?,
+        headers: Map<String, String>
+    ): StreamProtocol? {
+        val cleanPath = url.substringBefore('?').substringBefore('#').lowercase()
+        val query = url.substringAfter('?', "").lowercase()
+        val fileName = cleanPath.substringAfterLast('/')
+        val cleanMime = mimeType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+        val isFromJsInterceptor = headers[INTERNAL_SOURCE_HEADER] != null
+
+        // Never classify static web assets or subtitles as streams unless MIME explicitly says media/manifest.
+        val isExplicitMediaMime = cleanMime.contains("mpegurl") ||
+            cleanMime.contains("dash+xml") ||
+            cleanMime.startsWith("video/") ||
+            cleanMime.startsWith("audio/") ||
+            cleanMime == "application/ogg"
+        if (!isExplicitMediaMime && ADDITIVE_NON_STREAM_EXTENSIONS.any { cleanPath.endsWith(it) }) {
+            return null
+        }
+
+        return when {
+            // 1. HLS variants (llhls.m3u8, master.m3u8, playlist.m3u8, chunklist, index.m3u8, Content-Type)
+            cleanMime.contains("application/vnd.apple.mpegurl") ||
+                cleanMime.contains("application/x-mpegurl") ||
+                cleanMime.contains("audio/mpegurl") ||
+                cleanMime.contains("audio/x-mpegurl") ||
+                cleanPath.contains("llhls.m3u8") ||
+                cleanPath.contains("master.m3u8") ||
+                cleanPath.contains("playlist.m3u8") ||
+                cleanPath.contains("index.m3u8") ||
+                cleanPath.contains(".m3u8") ||
+                cleanPath.contains("manifest(format=m3u8") ||
+                query.contains("format=hls") ||
+                query.contains("m3u8") ||
+                ((fileName.startsWith("chunklist") || cleanPath.contains("/chunklist")) && !cleanPath.endsWith(".ts")) ->
+                StreamProtocol.HLS
+
+            // 2. DASH & adaptive manifest variants (.mpd, manifest, application/dash+xml)
+            cleanMime.contains("application/dash+xml") ||
+                cleanPath.contains(".mpd") ||
+                cleanPath.contains("manifest(format=mpd") ||
+                query.contains("format=mpd") ||
+                ((fileName == "manifest" || fileName == "manifest.xml" || cleanPath.endsWith("/manifest") ||
+                    (fileName.startsWith("manifest") && !cleanPath.endsWith(".json") && !cleanPath.endsWith(".webmanifest"))) &&
+                    (cleanMime.contains("xml") || cleanMime.contains("dash") ||
+                        isFromJsInterceptor ||
+                        cleanPath.contains("/dash") || cleanPath.contains("/stream") ||
+                        cleanPath.contains("/video") || cleanPath.contains("/live") ||
+                        cleanPath.contains("/media"))) ->
+                StreamProtocol.DASH
+
+            // 3. Direct containers & modern codecs (URL extension + Content-Type video/* / audio/*)
+            cleanPath.endsWith(".ogg") ||
+                cleanPath.endsWith(".oga") ||
+                cleanPath.endsWith(".opus") ||
+                cleanMime == "audio/ogg" ||
+                cleanMime == "application/ogg" ||
+                cleanMime == "video/ogg" ||
+                cleanMime == "audio/opus" ->
+                StreamProtocol.OGG
+
+            (cleanPath.endsWith(".ts") || cleanMime == "video/mp2t" || cleanMime == "video/mp2p") &&
+                !isFilteredSegment(url, mimeType, headers) ->
+                StreamProtocol.TS
+
+            cleanMime.contains("video/x-matroska") || cleanMime.contains("video/matroska") ->
+                StreamProtocol.MKV
+
+            cleanMime == "audio/webm" ->
+                StreamProtocol.WEBM
+
+            cleanMime == "audio/x-aac" || cleanMime == "audio/aacp" ->
+                StreamProtocol.AAC
+
+            cleanMime.startsWith("video/") ->
+                StreamProtocol.MP4
+
+            cleanMime.startsWith("audio/") ->
+                StreamProtocol.M4A
+
             else -> null
         }
     }
@@ -1010,9 +1285,17 @@ class RealStreamSnifferEngine @Inject constructor(
     }
 
     companion object {
+        internal const val INTERNAL_SOURCE_HEADER = "X-Plexoh-Sniffer-Source"
         private const val MAX_DOWNLOAD_HEIGHT = 1080
         private const val MAX_DETECTED_STREAMS = 200
         private const val MAX_KNOWN_HLS_VARIANTS = 1000
+        private const val MAX_PROBED_SEGMENT_DIRS = 128
+        private val ADDITIVE_NON_STREAM_EXTENSIONS = listOf(
+            ".js", ".mjs", ".css", ".map", ".json", ".webmanifest",
+            ".html", ".htm", ".vtt", ".srt", ".svg", ".ico",
+            ".woff", ".woff2", ".ttf", ".otf", ".eot"
+        )
+        private val TS_NUMBERED_SEGMENT_REGEX = Regex("""^(?:\d+|.*[_-]\d+)\.ts$""", RegexOption.IGNORE_CASE)
         private val WHITESPACE_REGEX = Regex("""\s+""")
         private val INSTAGRAM_POST_PATH_REGEX = Regex("""/(reel|reels|p|tv)/[^/]+""")
         private val FACEBOOK_POST_PATH_REGEX = Regex("""/(reel|reels|videos|posts|watch|share/r|share/v|share)/[^/]+""")
