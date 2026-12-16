@@ -55,11 +55,10 @@ android {
         create("tv") {
             dimension = "platform"
             applicationIdSuffix = ".tv"
-            versionNameSuffix = "-tv"
         }
     }
 
-        signingConfigs {
+    signingConfigs {
         getByName("debug") {
             // Usa ~/.android/debug.keystore (creado automáticamente si falta)
         }
@@ -74,7 +73,6 @@ android {
     buildTypes {
         debug {
             signingConfig = signingConfigs.getByName("debug")
-        // Mantén tu bloque release actual aquí abajo sin cambios
         }
         release {
             isMinifyEnabled = true
@@ -229,4 +227,3 @@ dependencies {
 tasks.register("testDebugUnitTest") {
     dependsOn("testMobileDebugUnitTest", "testTvDebugUnitTest")
 }
-
