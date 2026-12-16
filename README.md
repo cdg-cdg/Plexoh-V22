@@ -1,4 +1,4 @@
-# Plexoh (V18)
+# Plexoh 
 
 **Plexoh** es una aplicación Android multimedia escrita en **Kotlin** y **Jetpack Compose (Material 3)** con arquitectura **MVVM + Clean Architecture** e inyección de dependencias con **Hilt**. Integra un navegador web con escudo bloqueador multinivel y DNS privado (DoH), interceptor pasivo de medios (*Media Sniffer*), extracción dual (**NewPipeExtractor** + **yt-dlp / FFmpeg**), motor de descargas multihilo (**TurboHttpDownloader** + WorkManager), **YouTube Hub / Shorts**, **Music Hub Hi-Res** con ecualizador, estrategia híbrida de reproducción (**Media3 ExoPlayer** + **LibVLC**), biblioteca persistente en **Room v8**, respaldo local JSON y transmisión a TV (**Chromecast / DLNA**).
 
