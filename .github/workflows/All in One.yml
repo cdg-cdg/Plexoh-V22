@@ -408,7 +408,6 @@ jobs:
           --no-configuration-cache
           --max-workers=2
           "-PplexohVersionName=${{ steps.signing.outputs.version }}"
-          "-Pandroid.injected.build.abi=arm64-v8a"
 
       - name: Preparar y verificar firma del APK Release (arm64-v8a)
         if: steps.signing.outputs.ready == 'true'
