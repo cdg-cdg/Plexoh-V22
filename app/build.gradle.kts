@@ -76,8 +76,7 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         // Mantén tu bloque release actual aquí abajo sin cambios
-    }
-
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
