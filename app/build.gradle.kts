@@ -92,15 +92,6 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
-            isUniversalApk = true
-        }
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true
@@ -143,7 +134,12 @@ kover {
     if (!isKoverRequested) {
         currentProject {
             instrumentation {
-                disabledForTestTasks.addAll("testDebugUnitTest", "testReleaseUnitTest")
+                disabledForTestTasks.addAll(
+                    "testMobileDebugUnitTest",
+                    "testTvDebugUnitTest",
+                    "testMobileReleaseUnitTest",
+                    "testTvReleaseUnitTest"
+                )
             }
         }
     }
@@ -228,3 +224,8 @@ dependencies {
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
 }
+
+tasks.register("testDebugUnitTest") {
+    dependsOn("testMobileDebugUnitTest", "testTvDebugUnitTest")
+}
+
