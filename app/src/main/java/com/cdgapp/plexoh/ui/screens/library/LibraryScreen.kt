@@ -1086,7 +1086,7 @@ fun LibraryScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Extensión protegida: .${itemToRename.format.ifBlank { itemToRename.filePath.substringAfterLast('.', "mp4") }}",
+                        "Extensión protegida: .${itemToRename.filePath.substringAfterLast('.', "mp4")}",
                         style = MaterialTheme.typography.labelSmall,
                         color = PlexohColors.ElectricCyan
                     )
